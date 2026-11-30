@@ -1,0 +1,146 @@
+export type RoadStatus =
+  | 'ottimo'
+  | 'discreto'
+  | 'usurato'
+  | 'critico'
+  | 'in_lavorazione'
+  | 'ripristinato';
+
+export type ReportSeverity =
+  | 'buca_singola'
+  | 'asfalto_dissestato'
+  | 'cedimento_grave';
+
+export type ReportStatus = 'aperta' | 'in_lavorazione' | 'risolta';
+
+export interface User {
+  id: number;
+  email: string;
+  display_name: string | null;
+  role: 'citizen' | 'admin';
+  is_verified: boolean;
+}
+
+export interface RoadProperties {
+  id: number;
+  osm_id: number;
+  nome_via: string;
+  tipologia: string;
+  lunghezza_m: number;
+  stato_attuale: RoadStatus;
+  indice_gravita: number;
+  active_reports_count: number;
+}
+
+export interface RoadFeatureCollection {
+  type: 'FeatureCollection';
+  features: Array<{
+    type: 'Feature';
+    id: number;
+    geometry: {
+      type: 'LineString';
+      coordinates: [number, number][];
+    };
+    properties: RoadProperties;
+  }>;
+}
+
+export interface ReportItem {
+  id: number;
+  road_id: number;
+  gravita: ReportSeverity;
+  nota: string | null;
+  foto_url: string;
+  upvotes_count: number;
+  stato: ReportStatus;
+  snap_distance_m: number;
+  lat: number;
+  lon: number;
+  created_at: string;
+  user_has_upvoted: boolean;
+}
+
+export interface WorkUpdateItem {
+  id: number;
+  road_id: number;
+  stato_nuovo: RoadStatus;
+  descrizione: string | null;
+  foto_prima_url: string | null;
+  foto_dopo_url: string | null;
+  created_at: string;
+}
+
+export interface RoadDetail {
+  id: number;
+  osm_id: number;
+  nome_via: string;
+  tipologia: string;
+  lunghezza_m: number;
+  stato_attuale: RoadStatus;
+  indice_gravita: number;
+  updated_at: string;
+  reports: ReportItem[];
+  work_updates: WorkUpdateItem[];
+}
+
+export interface BeforeAfterItem {
+  id: number;
+  road_id: number;
+  nome_via: string;
+  descrizione: string | null;
+  foto_prima_url: string;
+  foto_dopo_url: string;
+  created_at: string;
+}
+
+export interface StatsData {
+  km_monitorati: number;
+  strade_totali: number;
+  segnalazioni_attive: number;
+  tratti_ripristinati: number;
+  tratti_in_lavorazione: number;
+  tratti_critici: number;
+  before_after_gallery: BeforeAfterItem[];
+}
+
+export const ROAD_STATUS_META: Record<
+  RoadStatus,
+  { label: string; color: string; badgeClass: string }
+> = {
+  ottimo: {
+    label: 'Ottimo',
+    color: '#10b981',
+    badgeClass: 'bg-emerald-500/20 text-emerald-300 border-emerald-500/40',
+  },
+  ripristinato: {
+    label: 'Ripristinato',
+    color: '#22c55e',
+    badgeClass: 'bg-green-500/20 text-green-300 border-green-500/40',
+  },
+  discreto: {
+    label: 'Discreto',
+    color: '#84cc16',
+    badgeClass: 'bg-lime-500/20 text-lime-300 border-lime-500/40',
+  },
+  usurato: {
+    label: 'Usurato',
+    color: '#f59e0b',
+    badgeClass: 'bg-amber-500/20 text-amber-300 border-amber-500/40',
+  },
+  critico: {
+    label: 'Critico',
+    color: '#ef4444',
+    badgeClass: 'bg-red-500/20 text-red-300 border-red-500/40',
+  },
+  in_lavorazione: {
+    label: 'In lavorazione',
+    color: '#3b82f6',
+    badgeClass: 'bg-blue-500/20 text-blue-300 border-blue-500/40',
+  },
+};
+
+export const SEVERITY_LABELS: Record<ReportSeverity, string> = {
+  buca_singola: 'Buca singola',
+  asfalto_dissestato: 'Asfalto dissestato',
+  cedimento_grave: 'Cedimento / Pericolo grave',
+};
