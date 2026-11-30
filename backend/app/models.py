@@ -28,6 +28,15 @@ class RoadStatus(str, enum.Enum):
     ripristinato = "ripristinato"
 
 
+class RoadCompetence(str, enum.Enum):
+    nazionale = "nazionale"
+    regionale = "regionale"
+    provinciale = "provinciale"
+    comunale = "comunale"
+    autostradale = "autostradale"
+    privata_altro = "privata_altro"
+
+
 class ReportSeverity(str, enum.Enum):
     buca_singola = "buca_singola"
     asfalto_dissestato = "asfalto_dissestato"
@@ -56,6 +65,12 @@ class Road(Base):
     osm_id = Column(BigInteger, unique=True, nullable=False, index=True)
     nome_via = Column(String(255), nullable=True, index=True)
     tipologia = Column(String(64), nullable=False, index=True)
+    competenza = Column(
+        Enum(RoadCompetence, name="road_competence_enum"),
+        nullable=False,
+        default=RoadCompetence.comunale,
+        index=True,
+    )
     geometria = Column(Geometry(geometry_type="LINESTRING", srid=4326), nullable=False)
     lunghezza_m = Column(Float, nullable=False, default=0.0)
     stato_attuale = Column(

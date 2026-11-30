@@ -6,6 +6,14 @@ export type RoadStatus =
   | 'in_lavorazione'
   | 'ripristinato';
 
+export type RoadCompetence =
+  | 'nazionale'
+  | 'regionale'
+  | 'provinciale'
+  | 'comunale'
+  | 'autostradale'
+  | 'privata_altro';
+
 export type ReportSeverity =
   | 'buca_singola'
   | 'asfalto_dissestato'
@@ -26,6 +34,7 @@ export interface RoadProperties {
   osm_id: number;
   nome_via: string;
   tipologia: string;
+  competenza: RoadCompetence;
   lunghezza_m: number;
   stato_attuale: RoadStatus;
   indice_gravita: number;
@@ -75,6 +84,7 @@ export interface RoadDetail {
   osm_id: number;
   nome_via: string;
   tipologia: string;
+  competenza: RoadCompetence;
   lunghezza_m: number;
   stato_attuale: RoadStatus;
   indice_gravita: number;
@@ -143,4 +153,34 @@ export const SEVERITY_LABELS: Record<ReportSeverity, string> = {
   buca_singola: 'Buca singola',
   asfalto_dissestato: 'Asfalto dissestato',
   cedimento_grave: 'Cedimento / Pericolo grave',
+};
+
+export const ROAD_COMPETENCE_META: Record<
+  RoadCompetence,
+  { label: string; badgeClass: string }
+> = {
+  nazionale: {
+    label: 'Nazionale (ANAS)',
+    badgeClass: 'bg-sky-500/20 text-sky-300 border-sky-500/40',
+  },
+  regionale: {
+    label: 'Regionale',
+    badgeClass: 'bg-violet-500/20 text-violet-300 border-violet-500/40',
+  },
+  provinciale: {
+    label: 'Provinciale (CH)',
+    badgeClass: 'bg-amber-500/20 text-amber-300 border-amber-500/40',
+  },
+  comunale: {
+    label: 'Comunale (Ortona)',
+    badgeClass: 'bg-slate-700/60 text-slate-200 border-slate-600',
+  },
+  autostradale: {
+    label: 'Autostradale',
+    badgeClass: 'bg-emerald-500/20 text-emerald-300 border-emerald-500/40',
+  },
+  privata_altro: {
+    label: 'Privata / Vicinale',
+    badgeClass: 'bg-zinc-700/60 text-zinc-300 border-zinc-600',
+  },
 };

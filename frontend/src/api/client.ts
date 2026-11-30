@@ -1,5 +1,6 @@
 import type {
   ReportSeverity,
+  RoadCompetence,
   RoadDetail,
   RoadFeatureCollection,
   RoadStatus,
@@ -37,10 +38,12 @@ async function apiFetch<T>(url: string, options: RequestInit = {}): Promise<T> {
 
 export async function fetchRoads(params?: {
   stato?: RoadStatus | '';
+  competenza?: RoadCompetence | '';
   q?: string;
 }): Promise<RoadFeatureCollection> {
   const search = new URLSearchParams();
   if (params?.stato) search.set('stato', params.stato);
+  if (params?.competenza) search.set('competenza', params.competenza);
   if (params?.q && params.q.trim().length >= 2) search.set('q', params.q.trim());
   const qs = search.toString();
   return apiFetch<RoadFeatureCollection>(`/api/roads${qs ? `?${qs}` : ''}`);
