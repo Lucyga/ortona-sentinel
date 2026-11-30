@@ -13,11 +13,17 @@ from psycopg2.extras import execute_values
 
 OVERPASS_ENDPOINTS = [
     "https://overpass-api.de/api/interpreter",
+    "https://overpass.private.coffee/api/interpreter",
     "https://overpass.kumi.systems/api/interpreter",
 ]
 
+HEADERS = {
+    "User-Agent": "OrtonaStrade/1.0 (https://github.com/Lucyga/ortona-sentinel)",
+    "Accept": "application/json",
+}
+
 OVERPASS_QUERY = """
-[out:json][timeout:120];
+[out:json][timeout:180];
 area["boundary"="administrative"]["name"="Ortona"]["admin_level"="8"]->.ortona;
 (
   way["highway"~"^(primary|secondary|tertiary|residential|unclassified|service|living_street)$"](area.ortona);
@@ -31,7 +37,7 @@ def fetch_overpass_data() -> dict:
     for endpoint in OVERPASS_ENDPOINTS:
         print(f"Interrogazione Overpass API: {endpoint} ...")
         try:
-            with httpx.Client(timeout=130.0) as client:
+            with httpx.Client(timeout=190.0, headers=HEADERS) as client:
                 resp = client.post(endpoint, data={"data": OVERPASS_QUERY})
                 resp.raise_for_status()
                 return resp.json()
