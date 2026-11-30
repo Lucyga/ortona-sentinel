@@ -34,7 +34,11 @@ export function MapView({
       zoom: 13.5,
       minZoom: 11,
       maxZoom: 19,
-      style: 'https://tiles.openfreemap.org/styles/dark',
+      style: 'https://tiles.openfreemap.org/styles/positron',
+    });
+
+    map.on('error', (e) => {
+      console.warn('MapLibre warning:', e.error?.message || e);
     });
 
     map.addControl(new maplibregl.NavigationControl({ showCompass: false }), 'top-right');
