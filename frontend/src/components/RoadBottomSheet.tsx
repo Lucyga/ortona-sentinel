@@ -1,5 +1,6 @@
 import { CheckCircle2, Hammer, MapPin, ThumbsUp, X } from 'lucide-react';
 import {
+  ROAD_COMPETENCE_META,
   ROAD_STATUS_META,
   SEVERITY_LABELS,
   type RoadDetail,
@@ -27,6 +28,7 @@ export function RoadBottomSheet({
   if (!road && !loading) return null;
 
   const statusMeta = road ? ROAD_STATUS_META[road.stato_attuale] : null;
+  const competenceMeta = road ? ROAD_COMPETENCE_META[road.competenza] : null;
 
   return (
     <section
@@ -44,7 +46,8 @@ export function RoadBottomSheet({
           </div>
         ) : (
           road &&
-          statusMeta && (
+          statusMeta &&
+          competenceMeta && (
             <>
               <div className="flex items-start justify-between gap-3">
                 <div>
@@ -54,6 +57,11 @@ export function RoadBottomSheet({
                       className={`inline-flex items-center rounded-full border px-2.5 py-0.5 text-xs font-semibold ${statusMeta.badgeClass}`}
                     >
                       {statusMeta.label}
+                    </span>
+                    <span
+                      className={`inline-flex items-center rounded-full border px-2.5 py-0.5 text-xs font-medium ${competenceMeta.badgeClass}`}
+                    >
+                      {competenceMeta.label}
                     </span>
                   </div>
                   <p className="mt-1 text-xs text-slate-400">

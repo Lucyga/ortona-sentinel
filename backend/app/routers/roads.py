@@ -5,7 +5,16 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.auth import get_current_user_optional
 from app.database import get_db
-from app.models import Report, ReportStatus, ReportUpvote, Road, RoadStatus, User, WorkUpdate
+from app.models import (
+    Report,
+    ReportStatus,
+    ReportUpvote,
+    Road,
+    RoadCompetence,
+    RoadStatus,
+    User,
+    WorkUpdate,
+)
 from app.schemas import GeoJSONFeature, GeoJSONFeatureCollection, ReportOut, RoadDetailOut, WorkUpdateOut
 
 router = APIRouter(prefix="/api/roads", tags=["Roads"])
@@ -14,6 +23,7 @@ router = APIRouter(prefix="/api/roads", tags=["Roads"])
 @router.get("", response_model=GeoJSONFeatureCollection)
 async def list_roads_geojson(
     stato: RoadStatus | None = Query(default=None),
+    competenza: RoadCompetence | None = Query(default=None),
     q: str | None = Query(default=None, min_length=2),
     db: AsyncSession = Depends(get_db),
 ):
@@ -24,6 +34,9 @@ async def list_roads_geojson(
     if stato is not None:
         filters.append("r.stato_attuale = :stato")
         params["stato"] = stato.value
+    if competenza is not None:
+        filters.append("r.competenza = :competenza")
+        params["competenza"] = competenza.value
     if q:
         filters.append("r.nome_via ILIKE :q")
         params["q"] = f"%{q.strip()}%"
@@ -37,6 +50,7 @@ async def list_roads_geojson(
             r.osm_id,
             r.nome_via,
             r.tipologia,
+            r.competenza,
             r.lunghezza_m,
             r.stato_attuale,
             r.indice_gravita,
@@ -62,6 +76,7 @@ async def list_roads_geojson(
                     "osm_id": row["osm_id"],
                     "nome_via": row["nome_via"] or "Strada senza nome",
                     "tipologia": row["tipologia"],
+                    "competenza": row["competenza"],
                     "lunghezza_m": round(row["lunghezza_m"], 1),
                     "stato_attuale": row["stato_attuale"],
                     "indice_gravita": row["indice_gravita"],
@@ -150,6 +165,7 @@ async def get_road_detail(
         osm_id=road.osm_id,
         nome_via=road.nome_via or "Strada senza nome",
         tipologia=road.tipologia,
+        competenza=road.competenza,
         lunghezza_m=round(road.lunghezza_m, 1),
         stato_attuale=road.stato_attuale,
         indice_gravita=road.indice_gravita,

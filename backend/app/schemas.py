@@ -2,7 +2,7 @@ from datetime import datetime
 from typing import Any
 from pydantic import BaseModel, EmailStr, Field
 
-from app.models import ReportSeverity, ReportStatus, RoadStatus, UserRole
+from app.models import ReportSeverity, ReportStatus, RoadCompetence, RoadStatus, UserRole
 
 
 class UserOut(BaseModel):
@@ -64,6 +64,7 @@ class RoadSummaryOut(BaseModel):
     osm_id: int
     nome_via: str | None = None
     tipologia: str
+    competenza: RoadCompetence
     lunghezza_m: float
     stato_attuale: RoadStatus
     indice_gravita: float

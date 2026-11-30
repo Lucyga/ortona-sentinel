@@ -4,6 +4,7 @@
 import argparse
 import json
 import os
+import re
 import sys
 from pathlib import Path
 
@@ -62,9 +63,29 @@ def fetch_overpass_data() -> dict:
     return {"elements": all_elements}
 
 
-def parse_ways(data: dict) -> list[tuple[int, str | None, str, str]]:
-    """Return list of (osm_id, nome_via, tipologia, wkt_linestring)."""
-    rows: list[tuple[int, str | None, str, str]] = []
+def infer_competence(tags: dict) -> str:
+    """Infer road administrative competence from OpenStreetMap tags."""
+    ref = (tags.get("ref") or "").upper().strip()
+    operator = (tags.get("operator") or tags.get("owner") or "").lower()
+    highway = (tags.get("highway") or "").lower()
+    access = (tags.get("access") or "").lower()
+
+    if highway in ("motorway", "motorway_link") or re.match(r"^A\d+", ref) or "autostrade" in operator:
+        return "autostradale"
+    if re.match(r"^SS\b|^SS\s*\d+", ref) or "anas" in operator:
+        return "nazionale"
+    if re.match(r"^SR\b|^SR\s*\d+", ref) or "regione" in operator:
+        return "regionale"
+    if re.match(r"^SP\b|^SP\s*\d+", ref) or "provincia" in operator:
+        return "provinciale"
+    if access in ("private", "no") or "privat" in operator:
+        return "privata_altro"
+    return "comunale"
+
+
+def parse_ways(data: dict) -> list[tuple[int, str | None, str, str, str]]:
+    """Return list of (osm_id, nome_via, tipologia, competenza, wkt_linestring)."""
+    rows: list[tuple[int, str | None, str, str, str]] = []
     seen_ids: set[int] = set()
 
     for element in data.get("elements", []):
@@ -79,15 +100,16 @@ def parse_ways(data: dict) -> list[tuple[int, str | None, str, str]]:
         tags = element.get("tags") or {}
         nome_via = tags.get("name") or tags.get("ref")
         tipologia = tags.get("highway", "unclassified")
+        competenza = infer_competence(tags)
 
         coords = ", ".join(f"{pt['lon']} {pt['lat']}" for pt in geom)
         wkt = f"LINESTRING({coords})"
-        rows.append((int(osm_id), nome_via, tipologia, wkt))
+        rows.append((int(osm_id), nome_via, tipologia, competenza, wkt))
 
     return rows
 
 
-def upsert_roads(sync_db_url: str, rows: list[tuple[int, str | None, str, str]]) -> None:
+def upsert_roads(sync_db_url: str, rows: list[tuple[int, str | None, str, str, str]]) -> None:
     if not rows:
         print("Nessuna strada trovata da importare.")
         return
@@ -97,19 +119,21 @@ def upsert_roads(sync_db_url: str, rows: list[tuple[int, str | None, str, str]])
         with conn:
             with conn.cursor() as cur:
                 query = """
-                INSERT INTO roads (osm_id, nome_via, tipologia, geometria, lunghezza_m, stato_attuale, indice_gravita)
+                INSERT INTO roads (osm_id, nome_via, tipologia, competenza, geometria, lunghezza_m, stato_attuale, indice_gravita)
                 SELECT
                     v.osm_id,
                     v.nome_via,
                     v.tipologia,
+                    v.competenza::road_competence_enum,
                     ST_GeomFromText(v.wkt, 4326),
                     ST_Length(ST_GeomFromText(v.wkt, 4326)::geography),
                     'ottimo'::road_status_enum,
                     0.0
-                FROM (VALUES %s) AS v(osm_id, nome_via, tipologia, wkt)
+                FROM (VALUES %s) AS v(osm_id, nome_via, tipologia, competenza, wkt)
                 ON CONFLICT (osm_id) DO UPDATE SET
                     nome_via = COALESCE(EXCLUDED.nome_via, roads.nome_via),
                     tipologia = EXCLUDED.tipologia,
+                    competenza = EXCLUDED.competenza,
                     geometria = EXCLUDED.geometria,
                     lunghezza_m = EXCLUDED.lunghezza_m,
                     updated_at = NOW();

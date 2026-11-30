@@ -23,16 +23,19 @@ import { MapView } from './components/MapView';
 import { ProgressDashboard } from './components/ProgressDashboard';
 import { ReportModal } from './components/ReportModal';
 import { RoadBottomSheet } from './components/RoadBottomSheet';
-import type {
-  RoadDetail,
-  RoadFeatureCollection,
-  StatsData,
-  User,
+import {
+  ROAD_COMPETENCE_META,
+  type RoadCompetence,
+  type RoadDetail,
+  type RoadFeatureCollection,
+  type StatsData,
+  type User,
 } from './types';
 
 export default function App() {
   const [roads, setRoads] = useState<RoadFeatureCollection | null>(null);
   const [searchQuery, setSearchQuery] = useState('');
+  const [competenceFilter, setCompetenceFilter] = useState<RoadCompetence | ''>('');
   const [selectedRoadId, setSelectedRoadId] = useState<number | null>(null);
   const [roadDetail, setRoadDetail] = useState<RoadDetail | null>(null);
   const [detailLoading, setDetailLoading] = useState(false);
@@ -54,14 +57,20 @@ export default function App() {
     setTimeout(() => setToast(null), 3500);
   }, []);
 
-  const loadRoads = useCallback(async (q?: string) => {
-    try {
-      const data = await fetchRoads(q ? { q } : undefined);
-      setRoads(data);
-    } catch (err) {
-      console.error('Errore caricamento strade:', err);
-    }
-  }, []);
+  const loadRoads = useCallback(
+    async (q?: string, comp: RoadCompetence | '' = competenceFilter) => {
+      try {
+        const data = await fetchRoads({
+          q: q && q.trim().length >= 2 ? q : undefined,
+          competenza: comp || undefined,
+        });
+        setRoads(data);
+      } catch (err) {
+        console.error('Errore caricamento strade:', err);
+      }
+    },
+    [competenceFilter]
+  );
 
   const loadRoadDetail = useCallback(async (roadId: number) => {
     setSelectedRoadId(roadId);
@@ -202,22 +211,42 @@ export default function App() {
           </button>
         </div>
 
-        {/* Compact Legend */}
-        <div className="mx-auto mt-2 flex max-w-2xl flex-wrap gap-1.5 px-1">
-          {[
-            { label: 'Ottimo', color: 'bg-emerald-500' },
-            { label: 'Usurato', color: 'bg-amber-500' },
-            { label: 'Critico', color: 'bg-red-500' },
-            { label: 'Lavori', color: 'bg-blue-500' },
-          ].map((item) => (
-            <span
-              key={item.label}
-              className="inline-flex items-center gap-1.5 rounded-full border border-slate-800 bg-slate-900/85 px-2.5 py-0.5 text-[11px] font-medium text-slate-200 backdrop-blur"
-            >
-              <span className={`h-2 w-2 rounded-full ${item.color}`} />
-              {item.label}
-            </span>
-          ))}
+        {/* Compact Legend & Competence Filter */}
+        <div className="mx-auto mt-2 flex max-w-2xl flex-wrap items-center justify-between gap-2 px-1">
+          <div className="flex flex-wrap gap-1.5">
+            {[
+              { label: 'Ottimo', color: 'bg-emerald-500' },
+              { label: 'Usurato', color: 'bg-amber-500' },
+              { label: 'Critico', color: 'bg-red-500' },
+              { label: 'Lavori', color: 'bg-blue-500' },
+            ].map((item) => (
+              <span
+                key={item.label}
+                className="inline-flex items-center gap-1.5 rounded-full border border-slate-800 bg-slate-900/85 px-2.5 py-0.5 text-[11px] font-medium text-slate-200 backdrop-blur"
+              >
+                <span className={`h-2 w-2 rounded-full ${item.color}`} />
+                {item.label}
+              </span>
+            ))}
+          </div>
+
+          <select
+            aria-label="Filtra per competenza stradale"
+            value={competenceFilter}
+            onChange={(e) => {
+              const val = e.target.value as RoadCompetence | '';
+              setCompetenceFilter(val);
+              loadRoads(searchQuery, val);
+            }}
+            className="pointer-events-auto rounded-full border border-slate-800 bg-slate-900/90 px-3 py-1 text-[11px] font-semibold text-slate-200 backdrop-blur focus:outline-none"
+          >
+            <option value="">Tutte le competenze</option>
+            {(Object.keys(ROAD_COMPETENCE_META) as RoadCompetence[]).map((key) => (
+              <option key={key} value={key}>
+                {ROAD_COMPETENCE_META[key].label}
+              </option>
+            ))}
+          </select>
         </div>
       </header>
 
