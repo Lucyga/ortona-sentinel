@@ -64,21 +64,48 @@ def fetch_overpass_data() -> dict:
 
 
 def infer_competence(tags: dict) -> str:
-    """Infer road administrative competence from OpenStreetMap tags."""
+    """Infer road administrative competence from OpenStreetMap tags (ref, operator, name, access)."""
     ref = (tags.get("ref") or "").upper().strip()
+    name = (tags.get("name") or "").lower().strip()
     operator = (tags.get("operator") or tags.get("owner") or "").lower()
     highway = (tags.get("highway") or "").lower()
     access = (tags.get("access") or "").lower()
 
-    if highway in ("motorway", "motorway_link") or re.match(r"^A\d+", ref) or "autostrade" in operator:
+    if (
+        highway in ("motorway", "motorway_link")
+        or re.match(r"^A\d+", ref)
+        or "autostrade" in operator
+        or "autostrada" in name
+    ):
         return "autostradale"
-    if re.match(r"^SS\b|^SS\s*\d+", ref) or "anas" in operator:
+    if (
+        re.match(r"^SS\b|^SS\s*\d+", ref)
+        or "anas" in operator
+        or "strada statale" in name
+        or bool(re.search(r"\bss\s*\d+", name))
+    ):
         return "nazionale"
-    if re.match(r"^SR\b|^SR\s*\d+", ref) or "regione" in operator:
+    if (
+        re.match(r"^SR\b|^SR\s*\d+", ref)
+        or "regione" in operator
+        or "strada regionale" in name
+        or bool(re.search(r"\bsr\s*\d+", name))
+    ):
         return "regionale"
-    if re.match(r"^SP\b|^SP\s*\d+", ref) or "provincia" in operator:
+    if (
+        re.match(r"^SP\b|^SP\s*\d+", ref)
+        or "provincia" in operator
+        or "strada provinciale" in name
+        or "provinciale" in name
+        or bool(re.search(r"\bsp\s*\d+", name))
+    ):
         return "provinciale"
-    if access in ("private", "no") or "privat" in operator:
+    if (
+        access in ("private", "no")
+        or "privat" in operator
+        or "strada privata" in name
+        or "vicinale" in name
+    ):
         return "privata_altro"
     return "comunale"
 
