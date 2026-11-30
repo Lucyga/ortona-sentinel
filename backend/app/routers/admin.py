@@ -4,7 +4,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.auth import get_current_admin
 from app.database import get_db
-from app.models import Report, ReportStatus, Road, RoadStatus, User, WorkUpdate
+from app.models import Report, ReportStatus, Road, RoadCompetence, RoadStatus, User, WorkUpdate
 from app.privacy import process_and_save_photo
 from app.schemas import WorkUpdateOut
 
@@ -15,17 +15,22 @@ router = APIRouter(prefix="/api/admin", tags=["Admin"])
 async def update_road_work_status(
     road_id: int,
     stato_nuovo: RoadStatus = Form(...),
+    competenza: RoadCompetence | None = Form(default=None),
     descrizione: str | None = Form(default=None),
     foto_prima: UploadFile | None = File(default=None),
     foto_dopo: UploadFile | None = File(default=None),
     db: AsyncSession = Depends(get_db),
     admin_user: User = Depends(get_current_admin),
 ):
-    """Aggiorna lo stato lavori di una strada e registra una voce Prima/Dopo."""
+    """Aggiorna lo stato lavori (e opzionalmente la competenza) di una strada."""
     res = await db.execute(select(Road).where(Road.id == road_id))
     road = res.scalar_one_or_none()
     if not road:
         raise HTTPException(status_code=404, detail="Strada non trovata.")
+
+    if competenza is not None and competenza != road.competenza:
+        road.competenza = competenza
+        road.competenza_manuale = True
 
     foto_prima_url: str | None = None
     if foto_prima is not None:

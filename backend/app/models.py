@@ -71,6 +71,7 @@ class Road(Base):
         default=RoadCompetence.comunale,
         index=True,
     )
+    competenza_manuale = Column(Boolean, nullable=False, default=False)
     geometria = Column(Geometry(geometry_type="LINESTRING", srid=4326), nullable=False)
     lunghezza_m = Column(Float, nullable=False, default=0.0)
     stato_attuale = Column(

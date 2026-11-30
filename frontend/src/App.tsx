@@ -333,6 +333,7 @@ export default function App() {
         open={adminOpen}
         roadId={roadDetail?.id ?? null}
         roadName={roadDetail?.nome_via ?? ''}
+        currentCompetence={roadDetail?.competenza ?? 'comunale'}
         onClose={() => setAdminOpen(false)}
         onSuccess={async () => {
           showToast('Stato lavori aggiornato!');
