@@ -22,29 +22,44 @@ HEADERS = {
     "Accept": "application/json",
 }
 
-OVERPASS_QUERY = """
-[out:json][timeout:180];
-area["boundary"="administrative"]["name"="Ortona"]["admin_level"="8"]->.ortona;
-(
-  way["highway"~"^(primary|secondary|tertiary|residential|unclassified|service|living_street)$"](area.ortona);
-);
+HIGHWAY_BATCHES = [
+    "primary|secondary|tertiary|residential|living_street",
+    "unclassified|service",
+]
+
+# Bounding box del Comune di Ortona e frazioni (evita timeout Overpass 502/504 su area polygon scan)
+ORTONA_BBOX = "42.265,14.295,42.415,14.455"
+
+
+def _build_query(highway_regex: str) -> str:
+    return f"""
+[out:json][timeout:120];
+way["highway"~"^({highway_regex})$"]({ORTONA_BBOX});
 out geom;
 """.strip()
 
 
 def fetch_overpass_data() -> dict:
-    last_error = None
-    for endpoint in OVERPASS_ENDPOINTS:
-        print(f"Interrogazione Overpass API: {endpoint} ...")
-        try:
-            with httpx.Client(timeout=190.0, headers=HEADERS) as client:
-                resp = client.post(endpoint, data={"data": OVERPASS_QUERY})
-                resp.raise_for_status()
-                return resp.json()
-        except Exception as exc:
-            print(f"Errore su {endpoint}: {exc}", file=sys.stderr)
-            last_error = exc
-    raise RuntimeError(f"Impossibile scaricare i dati da Overpass API: {last_error}")
+    all_elements: list[dict] = []
+    for batch_idx, hw_regex in enumerate(HIGHWAY_BATCHES, start=1):
+        query = _build_query(hw_regex)
+        last_error = None
+        batch_data = None
+        for endpoint in OVERPASS_ENDPOINTS:
+            print(f"[Batch {batch_idx}/{len(HIGHWAY_BATCHES)}] Interrogazione Overpass API: {endpoint} ...")
+            try:
+                with httpx.Client(timeout=130.0, headers=HEADERS) as client:
+                    resp = client.post(endpoint, data={"data": query})
+                    resp.raise_for_status()
+                    batch_data = resp.json()
+                    break
+            except Exception as exc:
+                print(f"Errore su {endpoint}: {exc}", file=sys.stderr)
+                last_error = exc
+        if batch_data is None:
+            raise RuntimeError(f"Impossibile scaricare i dati da Overpass API: {last_error}")
+        all_elements.extend(batch_data.get("elements", []))
+    return {"elements": all_elements}
 
 
 def parse_ways(data: dict) -> list[tuple[int, str | None, str, str]]:
