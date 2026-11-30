@@ -80,6 +80,22 @@ export function MapView({
       });
 
       map.addLayer({
+        id: 'roads-selected',
+        type: 'line',
+        source: 'ortona-roads',
+        filter: ['==', ['get', 'id'], -1],
+        layout: {
+          'line-join': 'round',
+          'line-cap': 'round',
+        },
+        paint: {
+          'line-color': '#ffffff',
+          'line-width': ['interpolate', ['linear'], ['zoom'], 12, 6, 16, 12],
+          'line-opacity': 0.9,
+        },
+      });
+
+      map.addLayer({
         id: 'roads-line',
         type: 'line',
         source: 'ortona-roads',
@@ -105,12 +121,7 @@ export function MapView({
             '#3b82f6',
             '#10b981',
           ],
-          'line-width': [
-            'case',
-            ['==', ['get', 'id'], -1],
-            8,
-            ['interpolate', ['linear'], ['zoom'], 12, 2.5, 16, 6.5],
-          ],
+          'line-width': ['interpolate', ['linear'], ['zoom'], 12, 2.5, 16, 6.5],
           'line-opacity': 0.95,
         },
       });
@@ -157,13 +168,8 @@ export function MapView({
 
   useEffect(() => {
     const map = mapRef.current;
-    if (!map || !map.getLayer('roads-line')) return;
-    map.setPaintProperty('roads-line', 'line-width', [
-      'case',
-      ['==', ['get', 'id'], selectedRoadId ?? -1],
-      9,
-      ['interpolate', ['linear'], ['zoom'], 12, 2.5, 16, 6.5],
-    ]);
+    if (!map || !map.getLayer('roads-selected')) return;
+    map.setFilter('roads-selected', ['==', ['get', 'id'], selectedRoadId ?? -1]);
   }, [selectedRoadId]);
 
   useEffect(() => {
