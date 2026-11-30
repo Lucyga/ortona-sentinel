@@ -33,12 +33,12 @@ export default defineConfig({
         globPatterns: ['**/*.{js,css,html,svg,png,woff2}'],
         runtimeCaching: [
           {
-            urlPattern: /^https:\/\/[a-d]\.basemaps\.cartocdn\.com\/.*/i,
+            urlPattern: /^https:\/\/tiles\.openfreemap\.org\/.*/i,
             handler: 'CacheFirst',
             options: {
-              cacheName: 'carto-tiles',
+              cacheName: 'openfreemap-tiles',
               cacheableResponse: { statuses: [0, 200] },
-              expiration: { maxEntries: 400, maxAgeSeconds: 60 * 60 * 24 * 7 },
+              expiration: { maxEntries: 500, maxAgeSeconds: 60 * 60 * 24 * 7 },
             },
           },
           {

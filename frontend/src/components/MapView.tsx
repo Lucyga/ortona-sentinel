@@ -22,6 +22,8 @@ export function MapView({
   const userMarkerRef = useRef<maplibregl.Marker | null>(null);
   const onSelectRef = useRef(onSelectRoad);
   onSelectRef.current = onSelectRoad;
+  const roadsRef = useRef(roads);
+  roadsRef.current = roads;
 
   useEffect(() => {
     if (!containerRef.current || mapRef.current) return;
@@ -32,29 +34,7 @@ export function MapView({
       zoom: 13.5,
       minZoom: 11,
       maxZoom: 19,
-      style: {
-        version: 8,
-        sources: {
-          osm: {
-            type: 'raster',
-            tiles: [
-              'https://a.basemaps.cartocdn.com/dark_all/{z}/{x}/{y}@2x.png',
-              'https://b.basemaps.cartocdn.com/dark_all/{z}/{x}/{y}@2x.png',
-              'https://c.basemaps.cartocdn.com/dark_all/{z}/{x}/{y}@2x.png',
-              'https://d.basemaps.cartocdn.com/dark_all/{z}/{x}/{y}@2x.png',
-            ],
-            tileSize: 256,
-            attribution: '© OpenStreetMap contributors © CARTO',
-          },
-        },
-        layers: [
-          {
-            id: 'osm-tiles',
-            type: 'raster',
-            source: 'osm',
-          },
-        ],
-      },
+      style: 'https://tiles.openfreemap.org/styles/dark',
     });
 
     map.addControl(new maplibregl.NavigationControl({ showCompass: false }), 'top-right');
@@ -62,7 +42,7 @@ export function MapView({
     map.on('load', () => {
       map.addSource('ortona-roads', {
         type: 'geojson',
-        data: roads ?? { type: 'FeatureCollection', features: [] },
+        data: roadsRef.current ?? { type: 'FeatureCollection', features: [] },
       });
 
       map.addLayer({
