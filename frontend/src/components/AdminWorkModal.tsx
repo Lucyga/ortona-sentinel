@@ -1,13 +1,18 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { Camera, X } from 'lucide-react';
 import { adminUpdateRoadStatus } from '../api/client';
 import { useModalDialog } from '../hooks/useModalDialog';
-import type { RoadStatus } from '../types';
+import {
+  ROAD_COMPETENCE_META,
+  type RoadCompetence,
+  type RoadStatus,
+} from '../types';
 
 interface AdminWorkModalProps {
   open: boolean;
   roadId: number | null;
   roadName: string;
+  currentCompetence: RoadCompetence;
   onClose: () => void;
   onSuccess: () => void;
 }
@@ -16,15 +21,21 @@ export function AdminWorkModal({
   open,
   roadId,
   roadName,
+  currentCompetence,
   onClose,
   onSuccess,
 }: AdminWorkModalProps) {
   const dialogRef = useModalDialog(open, onClose);
   const [statoNuovo, setStatoNuovo] = useState<RoadStatus>('in_lavorazione');
+  const [competenza, setCompetenza] = useState<RoadCompetence>(currentCompetence);
   const [descrizione, setDescrizione] = useState('');
   const [fotoDopo, setFotoDopo] = useState<File | null>(null);
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
+
+  useEffect(() => {
+    setCompetenza(currentCompetence);
+  }, [currentCompetence, open]);
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -35,6 +46,7 @@ export function AdminWorkModal({
     try {
       const fd = new FormData();
       fd.append('stato_nuovo', statoNuovo);
+      fd.append('competenza', competenza);
       if (descrizione.trim()) fd.append('descrizione', descrizione.trim());
       if (fotoDopo) fd.append('foto_dopo', fotoDopo);
 
@@ -82,6 +94,21 @@ export function AdminWorkModal({
             <option value="in_lavorazione">In lavorazione (Cantiere aperto)</option>
             <option value="ripristinato">Ripristinato (Lavoro completato)</option>
             <option value="ottimo">Ottimo</option>
+          </select>
+        </label>
+
+        <label className="block text-xs font-semibold uppercase tracking-wide text-slate-400">
+          Competenza Ente
+          <select
+            value={competenza}
+            onChange={(e) => setCompetenza(e.target.value as RoadCompetence)}
+            className="mt-1.5 w-full rounded-xl border border-slate-700 bg-slate-950 px-3 py-2.5 text-sm text-white"
+          >
+            {(Object.keys(ROAD_COMPETENCE_META) as RoadCompetence[]).map((key) => (
+              <option key={key} value={key}>
+                {ROAD_COMPETENCE_META[key].label}
+              </option>
+            ))}
           </select>
         </label>
 

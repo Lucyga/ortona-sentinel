@@ -24,7 +24,7 @@ HEADERS = {
 }
 
 HIGHWAY_BATCHES = [
-    "primary|secondary|tertiary|residential|living_street",
+    "motorway|motorway_link|trunk|trunk_link|primary|secondary|tertiary|residential|living_street",
     "unclassified|service",
 ]
 
@@ -40,8 +40,27 @@ out geom;
 """.strip()
 
 
+def _fetch_road_relations() -> list[dict]:
+    """Fetch OSM route=road relations to inherit network/ref/operator onto member ways."""
+    rel_query = f"""
+[out:json][timeout:45];
+relation["route"="road"]({ORTONA_BBOX});
+out;
+""".strip()
+    for endpoint in OVERPASS_ENDPOINTS:
+        print(f"[Relazioni] Interrogazione Overpass API: {endpoint} ...")
+        try:
+            with httpx.Client(timeout=55.0, headers=HEADERS) as client:
+                resp = client.post(endpoint, data={"data": rel_query})
+                resp.raise_for_status()
+                return resp.json().get("elements", [])
+        except Exception as exc:
+            print(f"Avviso relazioni su {endpoint}: {exc}", file=sys.stderr)
+    return []
+
+
 def fetch_overpass_data() -> dict:
-    all_elements: list[dict] = []
+    all_elements: list[dict] = _fetch_road_relations()
     for batch_idx, hw_regex in enumerate(HIGHWAY_BATCHES, start=1):
         query = _build_query(hw_regex)
         last_error = None
@@ -64,27 +83,75 @@ def fetch_overpass_data() -> dict:
 
 
 def infer_competence(tags: dict) -> str:
-    """Infer road administrative competence from OpenStreetMap tags."""
-    ref = (tags.get("ref") or "").upper().strip()
+    """Infer road administrative competence from OpenStreetMap tags (ref, network, operator, name, access)."""
+    ref = (tags.get("ref") or tags.get("nat_ref") or tags.get("int_ref") or "").upper().strip()
+    network = (tags.get("network") or "").upper().strip()
+    name = (tags.get("name") or "").lower().strip()
     operator = (tags.get("operator") or tags.get("owner") or "").lower()
     highway = (tags.get("highway") or "").lower()
     access = (tags.get("access") or "").lower()
 
-    if highway in ("motorway", "motorway_link") or re.match(r"^A\d+", ref) or "autostrade" in operator:
+    if (
+        highway in ("motorway", "motorway_link")
+        or network == "IT:A"
+        or re.match(r"^A\d+", ref)
+        or "autostrade" in operator
+        or "autostrada" in name
+    ):
         return "autostradale"
-    if re.match(r"^SS\b|^SS\s*\d+", ref) or "anas" in operator:
+    if (
+        network in ("IT:SS", "IT:SS:ANAS")
+        or re.match(r"^SS\b|^SS\s*\d+", ref)
+        or "anas" in operator
+        or "strada statale" in name
+        or "adriatica" in name
+        or bool(re.search(r"\bss\s*\d+", name))
+    ):
         return "nazionale"
-    if re.match(r"^SR\b|^SR\s*\d+", ref) or "regione" in operator:
+    if (
+        network == "IT:SR"
+        or re.match(r"^SR\b|^SR\s*\d+", ref)
+        or "regione" in operator
+        or "strada regionale" in name
+        or bool(re.search(r"\bsr\s*\d+", name))
+    ):
         return "regionale"
-    if re.match(r"^SP\b|^SP\s*\d+", ref) or "provincia" in operator:
+    if (
+        network == "IT:SP"
+        or re.match(r"^SP\b|^SP\s*\d+", ref)
+        or "provincia" in operator
+        or "strada provinciale" in name
+        or "provinciale" in name
+        or bool(re.search(r"\bsp\s*\d+", name))
+    ):
         return "provinciale"
-    if access in ("private", "no") or "privat" in operator:
+    if (
+        access in ("private", "no")
+        or "privat" in operator
+        or "strada privata" in name
+        or "vicinale" in name
+    ):
         return "privata_altro"
     return "comunale"
 
 
 def parse_ways(data: dict) -> list[tuple[int, str | None, str, str, str]]:
     """Return list of (osm_id, nome_via, tipologia, competenza, wkt_linestring)."""
+    way_rel_tags: dict[int, dict[str, str]] = {}
+    for element in data.get("elements", []):
+        if element.get("type") != "relation":
+            continue
+        rtags = element.get("tags") or {}
+        if rtags.get("route") != "road":
+            continue
+        for member in element.get("members", []):
+            if member.get("type") == "way" and member.get("ref"):
+                wid = int(member["ref"])
+                merged = way_rel_tags.setdefault(wid, {})
+                for k in ("ref", "network", "operator", "name"):
+                    if rtags.get(k) and not merged.get(k):
+                        merged[k] = rtags[k]
+
     rows: list[tuple[int, str | None, str, str, str]] = []
     seen_ids: set[int] = set()
 
@@ -97,8 +164,13 @@ def parse_ways(data: dict) -> list[tuple[int, str | None, str, str, str]]:
             continue
 
         seen_ids.add(osm_id)
-        tags = element.get("tags") or {}
-        nome_via = tags.get("name") or tags.get("ref")
+        tags = dict(element.get("tags") or {})
+        rel_tags = way_rel_tags.get(int(osm_id), {})
+        for k in ("ref", "network", "operator"):
+            if not tags.get(k) and rel_tags.get(k):
+                tags[k] = rel_tags[k]
+
+        nome_via = tags.get("name") or tags.get("ref") or rel_tags.get("name")
         tipologia = tags.get("highway", "unclassified")
         competenza = infer_competence(tags)
 
@@ -133,7 +205,10 @@ def upsert_roads(sync_db_url: str, rows: list[tuple[int, str | None, str, str, s
                 ON CONFLICT (osm_id) DO UPDATE SET
                     nome_via = COALESCE(EXCLUDED.nome_via, roads.nome_via),
                     tipologia = EXCLUDED.tipologia,
-                    competenza = EXCLUDED.competenza,
+                    competenza = CASE
+                        WHEN roads.competenza_manuale THEN roads.competenza
+                        ELSE EXCLUDED.competenza
+                    END,
                     geometria = EXCLUDED.geometria,
                     lunghezza_m = EXCLUDED.lunghezza_m,
                     updated_at = NOW();
