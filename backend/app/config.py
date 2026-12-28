@@ -11,6 +11,13 @@ class Settings(BaseSettings):
     ADMIN_EMAIL: str = "admin@comune.ortona.ch.it"
     APP_BASE_URL: str = "http://localhost:8080"
 
+    SMTP_HOST: str = ""
+    SMTP_PORT: int = 587
+    SMTP_USER: str = ""
+    SMTP_PASSWORD: str = ""
+    SMTP_FROM: str = "Ortona Strade <noreply@comune.ortona.ch.it>"
+    SMTP_TLS: bool = True
+
     class Config:
         env_file = ".env"
         extra = "ignore"

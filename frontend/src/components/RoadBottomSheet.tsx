@@ -1,4 +1,4 @@
-import { CheckCircle2, Hammer, MapPin, ThumbsUp, X } from 'lucide-react';
+import { CheckCircle2, Hammer, MapPin, ThumbsUp, Trash2, X } from 'lucide-react';
 import {
   ROAD_COMPETENCE_META,
   ROAD_STATUS_META,
@@ -14,6 +14,7 @@ interface RoadBottomSheetProps {
   user: User | null;
   onClose: () => void;
   onUpvote: (reportId: number) => void;
+  onDeleteReport: (reportId: number) => void;
   onOpenAdminModal: () => void;
 }
 
@@ -23,6 +24,7 @@ export function RoadBottomSheet({
   user,
   onClose,
   onUpvote,
+  onDeleteReport,
   onOpenAdminModal,
 }: RoadBottomSheetProps) {
   if (!road && !loading) return null;
@@ -81,7 +83,7 @@ export function RoadBottomSheet({
                 </button>
               </div>
 
-              {user?.role === 'admin' && (
+              {(user?.role === 'admin' || user?.role === 'moderator') && (
                 <button
                   type="button"
                   onClick={onOpenAdminModal}
@@ -170,23 +172,37 @@ export function RoadBottomSheet({
                             </p>
                           </div>
 
-                          <div className="mt-2 flex items-center justify-between">
+                          <div className="mt-2 flex items-center justify-between gap-2">
                             <span className="text-[11px] uppercase tracking-wide text-slate-400">
                               Stato: {rep.stato.replace('_', ' ')}
                             </span>
-                            <button
-                              type="button"
-                              disabled={rep.user_has_upvoted || rep.stato === 'risolta'}
-                              onClick={() => onUpvote(rep.id)}
-                              className={`inline-flex items-center gap-1.5 rounded-lg px-2.5 py-1 text-xs font-semibold transition ${
-                                rep.user_has_upvoted
-                                  ? 'bg-emerald-500/20 text-emerald-300'
-                                  : 'bg-slate-800 text-slate-200 hover:bg-slate-700 disabled:opacity-50'
-                              }`}
-                            >
-                              <ThumbsUp className="h-3.5 w-3.5" />
-                              {rep.user_has_upvoted ? 'Confermata' : 'Conferma'} ({rep.upvotes_count})
-                            </button>
+                            <div className="flex items-center gap-1.5">
+                              {(user?.role === 'admin' || user?.role === 'moderator') && (
+                                <button
+                                  type="button"
+                                  onClick={() => onDeleteReport(rep.id)}
+                                  title="Elimina segnalazione spam"
+                                  aria-label="Elimina segnalazione spam"
+                                  className="inline-flex items-center gap-1 rounded-lg bg-red-500/15 px-2 py-1 text-xs font-semibold text-red-300 hover:bg-red-500/25"
+                                >
+                                  <Trash2 className="h-3.5 w-3.5" />
+                                  Spam
+                                </button>
+                              )}
+                              <button
+                                type="button"
+                                disabled={rep.user_has_upvoted || rep.stato === 'risolta'}
+                                onClick={() => onUpvote(rep.id)}
+                                className={`inline-flex items-center gap-1.5 rounded-lg px-2.5 py-1 text-xs font-semibold transition ${
+                                  rep.user_has_upvoted
+                                    ? 'bg-emerald-500/20 text-emerald-300'
+                                    : 'bg-slate-800 text-slate-200 hover:bg-slate-700 disabled:opacity-50'
+                                }`}
+                              >
+                                <ThumbsUp className="h-3.5 w-3.5" />
+                                {rep.user_has_upvoted ? 'Confermata' : 'Conferma'} ({rep.upvotes_count})
+                              </button>
+                            </div>
                           </div>
                         </div>
                       </article>

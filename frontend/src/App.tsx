@@ -3,11 +3,12 @@ import {
   BarChart3,
   Check,
   LogIn,
-  LogOut,
   MapPin,
   Plus,
   Search,
   ShieldCheck,
+  User as UserIcon,
+  Users,
   X,
 } from 'lucide-react';
 import {
@@ -17,13 +18,16 @@ import {
   fetchRoads,
   fetchStats,
   getStoredToken,
+  moderatorDeleteReport,
   setStoredToken,
   upvoteReport,
   verifyMagicLink,
 } from './api/client';
+import { AdminUsersModal } from './components/AdminUsersModal';
 import { AdminWorkModal } from './components/AdminWorkModal';
 import { AuthModal } from './components/AuthModal';
 import { MapView } from './components/MapView';
+import { ProfileModal } from './components/ProfileModal';
 import { ProgressDashboard } from './components/ProgressDashboard';
 import { ReportModal } from './components/ReportModal';
 import { RoadBottomSheet } from './components/RoadBottomSheet';
@@ -64,6 +68,8 @@ export default function App() {
   const [pickedLocation, setPickedLocation] = useState<{ lat: number; lon: number } | null>(null);
 
   const [authOpen, setAuthOpen] = useState(false);
+  const [profileOpen, setProfileOpen] = useState(false);
+  const [usersOpen, setUsersOpen] = useState(false);
   const [dashboardOpen, setDashboardOpen] = useState(false);
   const [adminOpen, setAdminOpen] = useState(false);
 
@@ -181,6 +187,11 @@ export default function App() {
   };
 
   const handleOpenReport = () => {
+    if (!user) {
+      setAuthOpen(true);
+      showToast('Accedi con Magic Link per inviare una segnalazione.');
+      return;
+    }
     if (navigator.geolocation) {
       navigator.geolocation.getCurrentPosition(
         (pos) => {
@@ -226,6 +237,19 @@ export default function App() {
       await loadMapData();
     } catch (err) {
       showToast(err instanceof Error ? err.message : 'Impossibile confermare');
+    }
+  };
+
+  const handleDeleteReport = async (reportId: number) => {
+    try {
+      await moderatorDeleteReport(reportId);
+      showToast('Segnalazione rimossa.');
+      if (selectedRoadId) {
+        await loadRoadDetail(selectedRoadId);
+      }
+      await loadMapData();
+    } catch (err) {
+      showToast(err instanceof Error ? err.message : 'Errore rimozione segnalazione');
     }
   };
 
@@ -305,16 +329,30 @@ export default function App() {
               )}
             </div>
 
+            {user?.role === 'admin' && (
+              <button
+                type="button"
+                onClick={() => setUsersOpen(true)}
+                aria-label="Gestione Utenti"
+                className="pointer-events-auto flex items-center gap-1.5 rounded-2xl border border-slate-800/90 bg-slate-900/95 px-3 py-2.5 text-xs font-semibold text-blue-300 shadow-xl backdrop-blur-md hover:bg-slate-800"
+              >
+                <Users className="h-4 w-4" />
+                <span className="hidden sm:inline">Utenti</span>
+              </button>
+            )}
+
             <button
               type="button"
-              onClick={user ? handleLogout : () => setAuthOpen(true)}
+              onClick={user ? () => setProfileOpen(true) : () => setAuthOpen(true)}
               className="pointer-events-auto flex items-center gap-1.5 rounded-2xl border border-slate-800/90 bg-slate-900/95 px-3.5 py-2.5 text-xs font-semibold text-slate-100 shadow-xl backdrop-blur-md hover:bg-slate-800"
             >
               {user ? (
                 <>
-                  {user.role === 'admin' && <ShieldCheck className="h-4 w-4 text-blue-400" />}
+                  {(user.role === 'admin' || user.role === 'moderator') && (
+                    <ShieldCheck className="h-4 w-4 text-blue-400" />
+                  )}
+                  <UserIcon className="h-4 w-4 text-emerald-400" />
                   <span className="hidden sm:inline">{user.display_name || user.email}</span>
-                  <LogOut className="h-4 w-4 text-slate-400" />
                 </>
               ) : (
                 <>
@@ -471,6 +509,7 @@ export default function App() {
           setRoadDetail(null);
         }}
         onUpvote={(reportId) => handleUpvote(reportId)}
+        onDeleteReport={handleDeleteReport}
         onOpenAdminModal={() => setAdminOpen(true)}
       />
 
@@ -495,10 +534,21 @@ export default function App() {
       <AuthModal
         open={authOpen}
         onClose={() => setAuthOpen(false)}
-        onAuthenticated={(u) => {
-          setUser(u);
-          showToast(`Accesso effettuato come ${u.display_name || u.email}`);
-        }}
+      />
+
+      <ProfileModal
+        open={profileOpen}
+        user={user}
+        onClose={() => setProfileOpen(false)}
+        onUpdated={setUser}
+        onLogout={handleLogout}
+        onSelectRoad={(id) => loadRoadDetail(id)}
+      />
+
+      <AdminUsersModal
+        open={usersOpen}
+        currentUser={user}
+        onClose={() => setUsersOpen(false)}
       />
 
       <AdminWorkModal

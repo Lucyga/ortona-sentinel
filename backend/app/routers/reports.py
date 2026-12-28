@@ -66,7 +66,7 @@ async def create_report(
     nota: str | None = Form(default=None),
     photo: UploadFile = File(...),
     db: AsyncSession = Depends(get_db),
-    current_user: User | None = Depends(get_current_user_optional),
+    current_user: User = Depends(get_current_user),
 ):
     """Crea una segnalazione agganciandola (snap-to-road) alla strada più vicina entro 25m."""
     if not photo.content_type or not photo.content_type.startswith("image/"):

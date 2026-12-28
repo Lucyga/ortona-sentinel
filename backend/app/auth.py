@@ -40,16 +40,56 @@ async def get_current_user_optional(
         return None
 
     result = await db.execute(select(User).where(User.id == user_id))
-    return result.scalar_one_or_none()
+    user = result.scalar_one_or_none()
+    if user and not user.is_active:
+        return None
+    return user
 
 
 async def get_current_user(
-    user: User | None = Depends(get_current_user_optional),
+    credentials: HTTPAuthorizationCredentials | None = Depends(bearer_scheme),
+    db: AsyncSession = Depends(get_db),
 ) -> User:
+    if not credentials:
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail="Autenticazione richiesta. Accedi con Magic Link.",
+        )
+    try:
+        payload = jwt.decode(
+            credentials.credentials,
+            settings.JWT_SECRET,
+            algorithms=[settings.JWT_ALGORITHM],
+        )
+        user_id = int(payload["sub"])
+    except Exception:
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail="Sessione non valida o scaduta. Effettua nuovamente l'accesso.",
+        )
+
+    result = await db.execute(select(User).where(User.id == user_id))
+    user = result.scalar_one_or_none()
     if not user:
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED,
-            detail="Autenticazione richiesta. Effettua l'accesso rapido.",
+            detail="Utente non trovato.",
+        )
+    if not user.is_active:
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Account sospeso. Contatta l'amministratore.",
+        )
+    return user
+
+
+async def get_current_moderator(
+    user: User = Depends(get_current_user),
+) -> User:
+    if user.role not in (UserRole.moderator, UserRole.admin):
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Accesso riservato a moderatori e amministratori.",
         )
     return user
 
@@ -60,6 +100,6 @@ async def get_current_admin(
     if user.role != UserRole.admin:
         raise HTTPException(
             status_code=status.HTTP_403_FORBIDDEN,
-            detail="Accesso riservato agli amministratori comunali.",
+            detail="Accesso riservato agli amministratori.",
         )
     return user

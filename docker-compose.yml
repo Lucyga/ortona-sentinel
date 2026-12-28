@@ -33,6 +33,12 @@ services:
       UPLOAD_DIR: /data/uploads
       ADMIN_EMAIL: ${ADMIN_EMAIL:-admin@comune.ortona.ch.it}
       APP_BASE_URL: ${APP_BASE_URL:-http://localhost:8080}
+      SMTP_HOST: ${SMTP_HOST:-}
+      SMTP_PORT: ${SMTP_PORT:-587}
+      SMTP_USER: ${SMTP_USER:-}
+      SMTP_PASSWORD: ${SMTP_PASSWORD:-}
+      SMTP_FROM: ${SMTP_FROM:-Ortona Strade <noreply@comune.ortona.ch.it>}
+      SMTP_TLS: ${SMTP_TLS:-true}
     ports:
       - "8000:8000"
     volumes:

@@ -51,6 +51,7 @@ class ReportStatus(str, enum.Enum):
 
 class UserRole(str, enum.Enum):
     citizen = "citizen"
+    moderator = "moderator"
     admin = "admin"
 
 
@@ -95,6 +96,7 @@ class User(Base):
     display_name = Column(String(120), nullable=True)
     role = Column(Enum(UserRole, name="user_role_enum"), nullable=False, default=UserRole.citizen)
     is_verified = Column(Boolean, nullable=False, default=False)
+    is_active = Column(Boolean, nullable=False, default=True)
     created_at = Column(DateTime(timezone=True), default=utcnow, nullable=False)
 
     reports = relationship("Report", back_populates="user")
@@ -105,6 +107,7 @@ class MagicLinkToken(Base):
 
     id = Column(Integer, primary_key=True, index=True)
     email = Column(String(255), nullable=False, index=True)
+    display_name = Column(String(120), nullable=True)
     token = Column(String(128), unique=True, nullable=False, index=True)
     expires_at = Column(DateTime(timezone=True), nullable=False)
     used = Column(Boolean, nullable=False, default=False)

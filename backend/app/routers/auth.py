@@ -2,22 +2,25 @@ from datetime import datetime, timedelta, timezone
 import secrets
 
 from fastapi import APIRouter, Depends, HTTPException, status
-from sqlalchemy import select
+from sqlalchemy import select, text
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.auth import create_access_token, get_current_user
 from app.config import settings
 from app.database import get_db
+from app.mailer import send_magic_link_email
 from app.models import MagicLinkToken, User, UserRole
 from app.schemas import (
     AuthResponse,
     MagicLinkRequest,
     MagicLinkVerifyRequest,
-    QuickRegisterRequest,
+    ProfileUpdateRequest,
     UserOut,
 )
 
 router = APIRouter(prefix="/api/auth", tags=["Auth"])
+
+MAGIC_LINK_COOLDOWN_SECONDS = 60
 
 
 async def _get_or_create_user(db: AsyncSession, email: str, display_name: str | None = None) -> User:
@@ -25,8 +28,8 @@ async def _get_or_create_user(db: AsyncSession, email: str, display_name: str | 
     res = await db.execute(select(User).where(User.email == normalized))
     user = res.scalar_one_or_none()
     if user:
-        if display_name and not user.display_name:
-            user.display_name = display_name
+        if display_name and display_name.strip():
+            user.display_name = display_name.strip()
             await db.commit()
             await db.refresh(user)
         return user
@@ -34,9 +37,10 @@ async def _get_or_create_user(db: AsyncSession, email: str, display_name: str | 
     role = UserRole.admin if normalized == settings.ADMIN_EMAIL.strip().lower() else UserRole.citizen
     user = User(
         email=normalized,
-        display_name=display_name or normalized.split("@")[0],
+        display_name=(display_name.strip() if display_name and display_name.strip() else normalized.split("@")[0]),
         role=role,
         is_verified=False,
+        is_active=True,
     )
     db.add(user)
     await db.commit()
@@ -44,31 +48,69 @@ async def _get_or_create_user(db: AsyncSession, email: str, display_name: str | 
     return user
 
 
-@router.post("/register", response_model=AuthResponse)
-async def quick_register(payload: QuickRegisterRequest, db: AsyncSession = Depends(get_db)):
-    """Registrazione/accesso rapido con email e rilascio immediato di JWT."""
-    user = await _get_or_create_user(db, payload.email, payload.display_name)
-    token = create_access_token(user)
-    return AuthResponse(access_token=token, user=UserOut.model_validate(user))
-
-
 @router.post("/magic-link")
 async def request_magic_link(payload: MagicLinkRequest, db: AsyncSession = Depends(get_db)):
-    """Genera un Magic Link monouso valido 15 minuti."""
+    """Genera un Magic Link monouso valido 15 minuti e lo invia via SMTP (o log locale se SMTP_HOST è vuoto)."""
     normalized = payload.email.strip().lower()
-    await _get_or_create_user(db, normalized)
+
+    existing_user = (
+        await db.execute(select(User).where(User.email == normalized))
+    ).scalar_one_or_none()
+    if existing_user and not existing_user.is_active:
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Account sospeso. Contatta l'amministratore.",
+        )
+
+    cooldown_since = datetime.now(timezone.utc) - timedelta(seconds=MAGIC_LINK_COOLDOWN_SECONDS)
+    recent = (
+        await db.execute(
+            select(MagicLinkToken)
+            .where(
+                MagicLinkToken.email == normalized,
+                MagicLinkToken.created_at >= cooldown_since,
+            )
+            .order_by(MagicLinkToken.created_at.desc())
+            .limit(1)
+        )
+    ).scalar_one_or_none()
+    if recent:
+        raise HTTPException(
+            status_code=status.HTTP_429_TOO_MANY_REQUESTS,
+            detail="Attendi almeno 60 secondi prima di richiedere un nuovo Magic Link.",
+        )
 
     raw_token = secrets.token_urlsafe(32)
     expires_at = datetime.now(timezone.utc) + timedelta(minutes=15)
-    ml = MagicLinkToken(email=normalized, token=raw_token, expires_at=expires_at)
+    ml = MagicLinkToken(
+        email=normalized,
+        display_name=payload.display_name.strip() if payload.display_name else None,
+        token=raw_token,
+        expires_at=expires_at,
+    )
     db.add(ml)
     await db.commit()
 
-    link = f"{settings.APP_BASE_URL}/?magic_token={raw_token}"
-    print(f"[MAGIC LINK] {normalized} -> {link}")
+    link = f"{settings.APP_BASE_URL.rstrip('/')}/?magic_token={raw_token}"
+    try:
+        sent_via_smtp = send_magic_link_email(normalized, link)
+    except Exception as exc:
+        print(f"[SMTP ERROR] {exc}")
+        raise HTTPException(
+            status_code=status.HTTP_502_BAD_GATEWAY,
+            detail="Errore nell'invio dell'email di accesso. Riprova tra poco.",
+        )
+
+    if sent_via_smtp:
+        return {
+            "message": "Magic link inviato alla tua email. Controlla la posta (anche nello spam).",
+            "smtp_sent": True,
+        }
+
+    print(f"[MAGIC LINK - DEV FALLBACK] {normalized} -> {link}")
     return {
-        "message": "Magic link generato. Controlla la tua email (o i log del server in locale).",
-        "dev_token": raw_token,
+        "message": "SMTP non configurato: usa il link di accesso locale qui sotto.",
+        "smtp_sent": False,
         "dev_magic_link": link,
     }
 
@@ -84,8 +126,14 @@ async def verify_magic_link(payload: MagicLinkVerifyRequest, db: AsyncSession = 
             detail="Magic link non valido o scaduto.",
         )
 
+    user = await _get_or_create_user(db, ml.email, ml.display_name)
+    if not user.is_active:
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Account sospeso. Contatta l'amministratore.",
+        )
+
     ml.used = True
-    user = await _get_or_create_user(db, ml.email)
     user.is_verified = True
     await db.commit()
     await db.refresh(user)
@@ -97,3 +145,44 @@ async def verify_magic_link(payload: MagicLinkVerifyRequest, db: AsyncSession = 
 @router.get("/me", response_model=UserOut)
 async def get_me(user: User = Depends(get_current_user)):
     return UserOut.model_validate(user)
+
+
+@router.patch("/me", response_model=UserOut)
+async def update_me(
+    payload: ProfileUpdateRequest,
+    user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+):
+    user.display_name = payload.display_name.strip()
+    await db.commit()
+    await db.refresh(user)
+    return UserOut.model_validate(user)
+
+
+@router.get("/me/reports")
+async def get_my_reports(
+    user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+):
+    """Elenco delle segnalazioni inviate dall'utente corrente."""
+    sql = text(
+        """
+        SELECT
+            rep.id,
+            rep.road_id,
+            COALESCE(r.nome_via, 'Strada senza nome') AS nome_via,
+            rep.gravita,
+            rep.stato,
+            rep.nota,
+            rep.foto_url,
+            rep.upvotes_count,
+            rep.created_at
+        FROM reports rep
+        JOIN roads r ON r.id = rep.road_id
+        WHERE rep.user_id = :user_id
+        ORDER BY rep.created_at DESC
+        LIMIT 50
+        """
+    )
+    rows = (await db.execute(sql, {"user_id": user.id})).mappings().all()
+    return [dict(row) for row in rows]

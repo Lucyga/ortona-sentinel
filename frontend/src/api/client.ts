@@ -1,4 +1,6 @@
 import type {
+  AdminUserItem,
+  MyReportItem,
   ReportGeoJsonCollection,
   ReportSeverity,
   RoadCompetence,
@@ -8,6 +10,7 @@ import type {
   SnapPreviewResponse,
   StatsData,
   User,
+  UserRole,
 } from '../types';
 
 const TOKEN_KEY = 'ortona_strade_token';
@@ -91,26 +94,18 @@ export async function fetchStats(): Promise<StatsData> {
   return apiFetch<StatsData>('/api/stats');
 }
 
-export async function quickRegister(
+export async function requestMagicLink(
   email: string,
   displayName?: string
-): Promise<{ access_token: string; user: User }> {
-  return apiFetch('/api/auth/register', {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ email, display_name: displayName || null }),
-  });
-}
-
-export async function requestMagicLink(email: string): Promise<{
+): Promise<{
   message: string;
+  smtp_sent?: boolean;
   dev_magic_link?: string;
-  dev_token?: string;
 }> {
   return apiFetch('/api/auth/magic-link', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ email }),
+    body: JSON.stringify({ email, display_name: displayName || null }),
   });
 }
 
@@ -128,10 +123,44 @@ export async function fetchMe(): Promise<User> {
   return apiFetch<User>('/api/auth/me');
 }
 
+export async function updateMyProfile(displayName: string): Promise<User> {
+  return apiFetch<User>('/api/auth/me', {
+    method: 'PATCH',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ display_name: displayName }),
+  });
+}
+
+export async function fetchMyReports(): Promise<MyReportItem[]> {
+  return apiFetch<MyReportItem[]>('/api/auth/me/reports');
+}
+
 export async function adminUpdateRoadStatus(roadId: number, formData: FormData) {
   return apiFetch(`/api/admin/roads/${roadId}/status`, {
     method: 'PATCH',
     body: formData,
+  });
+}
+
+export async function moderatorDeleteReport(reportId: number) {
+  return apiFetch(`/api/admin/reports/${reportId}`, {
+    method: 'DELETE',
+  });
+}
+
+export async function adminListUsers(q?: string): Promise<AdminUserItem[]> {
+  const qs = q && q.trim() ? `?q=${encodeURIComponent(q.trim())}` : '';
+  return apiFetch<AdminUserItem[]>(`/api/admin/users${qs}`);
+}
+
+export async function adminUpdateUser(
+  userId: number,
+  payload: { role?: UserRole; is_active?: boolean }
+): Promise<AdminUserItem> {
+  return apiFetch<AdminUserItem>(`/api/admin/users/${userId}`, {
+    method: 'PATCH',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(payload),
   });
 }
 

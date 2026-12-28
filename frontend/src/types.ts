@@ -21,12 +21,32 @@ export type ReportSeverity =
 
 export type ReportStatus = 'aperta' | 'in_lavorazione' | 'risolta';
 
+export type UserRole = 'citizen' | 'moderator' | 'admin';
+
 export interface User {
   id: number;
   email: string;
   display_name: string | null;
-  role: 'citizen' | 'admin';
+  role: UserRole;
   is_verified: boolean;
+  is_active: boolean;
+  created_at?: string | null;
+}
+
+export interface AdminUserItem extends User {
+  reports_count: number;
+}
+
+export interface MyReportItem {
+  id: number;
+  road_id: number;
+  nome_via: string;
+  gravita: ReportSeverity;
+  stato: ReportStatus;
+  nota: string | null;
+  foto_url: string;
+  upvotes_count: number;
+  created_at: string;
 }
 
 export interface RoadProperties {

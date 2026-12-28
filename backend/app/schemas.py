@@ -11,17 +11,28 @@ class UserOut(BaseModel):
     display_name: str | None = None
     role: UserRole
     is_verified: bool
+    is_active: bool = True
+    created_at: datetime | None = None
 
     model_config = {"from_attributes": True}
 
 
-class QuickRegisterRequest(BaseModel):
-    email: EmailStr
-    display_name: str | None = Field(default=None, max_length=120)
+class AdminUserOut(UserOut):
+    reports_count: int = 0
+
+
+class AdminUserUpdateRequest(BaseModel):
+    role: UserRole | None = None
+    is_active: bool | None = None
+
+
+class ProfileUpdateRequest(BaseModel):
+    display_name: str = Field(..., min_length=1, max_length=120)
 
 
 class MagicLinkRequest(BaseModel):
     email: EmailStr
+    display_name: str | None = Field(default=None, max_length=120)
 
 
 class MagicLinkVerifyRequest(BaseModel):
