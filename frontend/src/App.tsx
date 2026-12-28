@@ -26,6 +26,7 @@ import {
 import { AdminUsersModal } from './components/AdminUsersModal';
 import { AdminWorkModal } from './components/AdminWorkModal';
 import { AuthModal } from './components/AuthModal';
+import { InstallPwaBanner } from './components/InstallPwaBanner';
 import { MapView } from './components/MapView';
 import { ProfileModal } from './components/ProfileModal';
 import { ProgressDashboard } from './components/ProgressDashboard';
@@ -454,6 +455,9 @@ export default function App() {
           </div>
         </div>
       )}
+
+      {/* PWA Install Prompt */}
+      {!selectedRoadId && !pickMode && <InstallPwaBanner />}
 
       {/* Bottom Floating Navigation & Central "+" CTA */}
       {!selectedRoadId && !pickMode && (
