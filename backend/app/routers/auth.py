@@ -1,7 +1,7 @@
 from datetime import datetime, timedelta, timezone
 import secrets
 
-from fastapi import APIRouter, Depends, HTTPException, status
+from fastapi import APIRouter, Depends, HTTPException, Request, status
 from sqlalchemy import select, text
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -49,7 +49,11 @@ async def _get_or_create_user(db: AsyncSession, email: str, display_name: str | 
 
 
 @router.post("/magic-link")
-async def request_magic_link(payload: MagicLinkRequest, db: AsyncSession = Depends(get_db)):
+async def request_magic_link(
+    payload: MagicLinkRequest,
+    request: Request,
+    db: AsyncSession = Depends(get_db),
+):
     """Genera un Magic Link monouso valido 15 minuti e lo invia via SMTP (o log locale se SMTP_HOST è vuoto)."""
     normalized = payload.email.strip().lower()
 
@@ -91,7 +95,13 @@ async def request_magic_link(payload: MagicLinkRequest, db: AsyncSession = Depen
     db.add(ml)
     await db.commit()
 
-    link = f"{settings.APP_BASE_URL.rstrip('/')}/?magic_token={raw_token}"
+    base_url = settings.APP_BASE_URL.rstrip("/")
+    if base_url == "http://localhost:8080":
+        req_origin = request.headers.get("origin")
+        if req_origin:
+            base_url = req_origin.rstrip("/")
+
+    link = f"{base_url}/?magic_token={raw_token}"
     try:
         sent_via_smtp = send_magic_link_email(normalized, link)
     except Exception as exc:

@@ -27,7 +27,14 @@ export function AuthModal({ open, onClose }: AuthModalProps) {
     try {
       const res = await requestMagicLink(email, displayName);
       setMagicMessage(res.message);
-      if (res.dev_magic_link) setDevLink(res.dev_magic_link);
+      if (res.dev_magic_link) {
+        try {
+          const parsed = new URL(res.dev_magic_link);
+          setDevLink(`${window.location.origin}${parsed.pathname}${parsed.search}`);
+        } catch {
+          setDevLink(res.dev_magic_link);
+        }
+      }
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Errore invio Magic Link.');
     } finally {
