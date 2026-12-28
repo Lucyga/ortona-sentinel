@@ -11,6 +11,9 @@ from pathlib import Path
 import httpx
 import psycopg2
 from psycopg2.extras import execute_values
+from shapely.geometry import LineString
+from shapely.geometry.base import BaseGeometry
+from shapely.ops import polygonize, unary_union
 
 OVERPASS_ENDPOINTS = [
     "https://overpass-api.de/api/interpreter",
@@ -38,6 +41,38 @@ def _build_query(highway_regex: str) -> str:
 way["highway"~"^({highway_regex})$"]({ORTONA_BBOX});
 out geom;
 """.strip()
+
+
+def _fetch_ortona_polygon() -> BaseGeometry | None:
+    """Fetch Ortona's official administrative boundary relation (admin_level=8) as a Shapely polygon."""
+    boundary_query = """
+[out:json][timeout:45];
+relation["boundary"="administrative"]["name"="Ortona"]["admin_level"="8"];
+out geom;
+""".strip()
+    for endpoint in OVERPASS_ENDPOINTS:
+        print(f"[Confine Ortona] Interrogazione Overpass API: {endpoint} ...")
+        try:
+            with httpx.Client(timeout=55.0, headers=HEADERS) as client:
+                resp = client.post(endpoint, data={"data": boundary_query})
+                resp.raise_for_status()
+                elements = resp.json().get("elements", [])
+                lines = []
+                for el in elements:
+                    if el.get("type") != "relation":
+                        continue
+                    for member in el.get("members", []):
+                        if member.get("type") == "way" and member.get("role", "outer") in ("outer", ""):
+                            geom = member.get("geometry") or []
+                            if len(geom) >= 2:
+                                lines.append(LineString([(pt["lon"], pt["lat"]) for pt in geom]))
+                if lines:
+                    polys = list(polygonize(lines))
+                    if polys:
+                        return unary_union(polys)
+        except Exception as exc:
+            print(f"Avviso confine Ortona su {endpoint}: {exc}", file=sys.stderr)
+    return None
 
 
 def _fetch_road_relations() -> list[dict]:
@@ -135,7 +170,9 @@ def infer_competence(tags: dict) -> str:
     return "comunale"
 
 
-def parse_ways(data: dict) -> list[tuple[int, str | None, str, str, str]]:
+def parse_ways(
+    data: dict, boundary_poly: BaseGeometry | None = None
+) -> list[tuple[int, str | None, str, str, str]]:
     """Return list of (osm_id, nome_via, tipologia, competenza, wkt_linestring)."""
     way_rel_tags: dict[int, dict[str, str]] = {}
     for element in data.get("elements", []):
@@ -154,6 +191,7 @@ def parse_ways(data: dict) -> list[tuple[int, str | None, str, str, str]]:
 
     rows: list[tuple[int, str | None, str, str, str]] = []
     seen_ids: set[int] = set()
+    skipped_outside = 0
 
     for element in data.get("elements", []):
         if element.get("type") != "way":
@@ -164,6 +202,12 @@ def parse_ways(data: dict) -> list[tuple[int, str | None, str, str, str]]:
             continue
 
         seen_ids.add(osm_id)
+        if boundary_poly is not None:
+            line = LineString([(pt["lon"], pt["lat"]) for pt in geom])
+            if not boundary_poly.intersects(line):
+                skipped_outside += 1
+                continue
+
         tags = dict(element.get("tags") or {})
         rel_tags = way_rel_tags.get(int(osm_id), {})
         for k in ("ref", "network", "operator"):
@@ -178,10 +222,16 @@ def parse_ways(data: dict) -> list[tuple[int, str | None, str, str, str]]:
         wkt = f"LINESTRING({coords})"
         rows.append((int(osm_id), nome_via, tipologia, competenza, wkt))
 
+    if skipped_outside:
+        print(f"Esclusi {skipped_outside} tratti fuori dai confini comunali di Ortona.")
     return rows
 
 
-def upsert_roads(sync_db_url: str, rows: list[tuple[int, str | None, str, str, str]]) -> None:
+def upsert_roads(
+    sync_db_url: str,
+    rows: list[tuple[int, str | None, str, str, str]],
+    prune_outside: bool = False,
+) -> None:
     if not rows:
         print("Nessuna strada trovata da importare.")
         return
@@ -215,6 +265,19 @@ def upsert_roads(sync_db_url: str, rows: list[tuple[int, str | None, str, str, s
                 """
                 execute_values(cur, query, rows, page_size=500)
 
+                if prune_outside:
+                    valid_osm_ids = [r[0] for r in rows]
+                    cur.execute(
+                        """
+                        DELETE FROM roads
+                        WHERE osm_id <> ALL(%s)
+                          AND id NOT IN (SELECT DISTINCT road_id FROM reports);
+                        """,
+                        (valid_osm_ids,),
+                    )
+                    if cur.rowcount:
+                        print(f"Rimossi {cur.rowcount} tratti fuori dai confini comunali di Ortona.")
+
                 cur.execute("SELECT COUNT(*), COALESCE(SUM(lunghezza_m), 0) / 1000.0 FROM roads;")
                 total_roads, total_km = cur.fetchone()
                 print(
@@ -247,17 +310,21 @@ def main() -> None:
 
     if args.from_file:
         data = json.loads(args.from_file.read_text(encoding="utf-8"))
+        boundary_poly = None
     else:
+        boundary_poly = _fetch_ortona_polygon()
+        if boundary_poly is None:
+            print("Avviso: confine comunale non scaricato, importo l'intero bounding box.", file=sys.stderr)
         data = fetch_overpass_data()
 
-    rows = parse_ways(data)
+    rows = parse_ways(data, boundary_poly=boundary_poly)
     print(f"Tratti stradali validi estratti per Ortona: {len(rows)}")
 
     if args.dry_run:
         print("Modalità --dry-run attiva: nessuna scrittura su DB.")
         return
 
-    upsert_roads(args.db_url, rows)
+    upsert_roads(args.db_url, rows, prune_outside=boundary_poly is not None)
 
 
 if __name__ == "__main__":

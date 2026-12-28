@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   BarChart3,
   Check,
@@ -70,6 +70,7 @@ export default function App() {
   const [stats, setStats] = useState<StatsData | null>(null);
   const [statsLoading, setStatsLoading] = useState(false);
   const [toast, setToast] = useState<string | null>(null);
+  const mapAbortRef = useRef<AbortController | null>(null);
 
   const showToast = useCallback((msg: string) => {
     setToast(msg);
@@ -81,17 +82,25 @@ export default function App() {
       comp: RoadCompetence | '' = competenceFilter,
       stato: RoadStatus | '' = statusFilter
     ) => {
+      mapAbortRef.current?.abort();
+      const controller = new AbortController();
+      mapAbortRef.current = controller;
+
       try {
         const [roadsData, reportsData] = await Promise.all([
-          fetchRoads({
-            competenza: comp || undefined,
-            stato: stato || undefined,
-          }),
-          fetchReportsGeoJson(),
+          fetchRoads(
+            {
+              competenza: comp || undefined,
+              stato: stato || undefined,
+            },
+            controller.signal
+          ),
+          fetchReportsGeoJson(controller.signal),
         ]);
         setRoads(roadsData);
         setReportsGeoJson(reportsData);
       } catch (err) {
+        if ((err as Error).name === 'AbortError') return;
         console.error('Errore caricamento mappa:', err);
       }
     },
@@ -248,7 +257,7 @@ export default function App() {
               <div className="flex items-center gap-2 rounded-2xl border border-slate-800/90 bg-slate-900/95 px-3 py-2 shadow-xl backdrop-blur-md">
                 <Search className="h-4 w-4 shrink-0 text-slate-400" />
                 <input
-                  type="search"
+                  type="text"
                   value={searchQuery}
                   onFocus={() => setSearchFocused(true)}
                   onBlur={() => setTimeout(() => setSearchFocused(false), 180)}

@@ -38,25 +38,30 @@ async function apiFetch<T>(url: string, options: RequestInit = {}): Promise<T> {
   return res.json() as Promise<T>;
 }
 
-export async function fetchRoads(params?: {
-  stato?: RoadStatus | '';
-  competenza?: RoadCompetence | '';
-  q?: string;
-}): Promise<RoadFeatureCollection> {
+export async function fetchRoads(
+  params?: {
+    stato?: RoadStatus | '';
+    competenza?: RoadCompetence | '';
+    q?: string;
+  },
+  signal?: AbortSignal
+): Promise<RoadFeatureCollection> {
   const search = new URLSearchParams();
   if (params?.stato) search.set('stato', params.stato);
   if (params?.competenza) search.set('competenza', params.competenza);
   if (params?.q && params.q.trim().length >= 2) search.set('q', params.q.trim());
   const qs = search.toString();
-  return apiFetch<RoadFeatureCollection>(`/api/roads${qs ? `?${qs}` : ''}`);
+  return apiFetch<RoadFeatureCollection>(`/api/roads${qs ? `?${qs}` : ''}`, { signal });
 }
 
 export async function fetchRoadDetail(roadId: number): Promise<RoadDetail> {
   return apiFetch<RoadDetail>(`/api/roads/${roadId}`);
 }
 
-export async function fetchReportsGeoJson(): Promise<ReportGeoJsonCollection> {
-  return apiFetch<ReportGeoJsonCollection>('/api/reports/geojson');
+export async function fetchReportsGeoJson(
+  signal?: AbortSignal
+): Promise<ReportGeoJsonCollection> {
+  return apiFetch<ReportGeoJsonCollection>('/api/reports/geojson', { signal });
 }
 
 export async function fetchSnapPreview(
