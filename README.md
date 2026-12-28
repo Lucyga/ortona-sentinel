@@ -18,11 +18,27 @@ I cittadini possono segnalare buche, avvallamenti o dissesti con foto geolocaliz
 
 ## Avvio Rapido in Locale
 
-### 1. Configurazione ambiente
+### 1. Configurazione ambiente (`.env`)
 ```bash
 cp .env.example .env
 ```
-*(Opzionale)* Modifica `.env` per personalizzare `JWT_SECRET`, credenziali DB o `ADMIN_EMAIL` (default: `admin@comune.ortona.ch.it`).
+
+Tutte le variabili configurabili nel file `.env`:
+
+| Variabile | Default | Descrizione |
+|---|---|---|
+| `POSTGRES_USER` | `ortona` | Utente del database PostgreSQL |
+| `POSTGRES_PASSWORD` | `ortona_secret` | Password del database PostgreSQL |
+| `POSTGRES_DB` | `ortona_strade` | Nome del database PostGIS |
+| `JWT_SECRET` | `change-this-super-secret-jwt-key-ortona-2026` | Chiave segreta per la firma dei token JWT (da cambiare in produzione) |
+| `ADMIN_EMAIL` | `admin@comune.ortona.ch.it` | Email a cui viene assegnato automaticamente il ruolo `admin` al primo accesso |
+| `APP_BASE_URL` | `http://localhost:8080` | URL pubblico dell'app (es. `https://strade.comune.ortona.ch.it`) usato nei Magic Link; se lasciato a `http://localhost:8080`, il backend usa automaticamente l'`Origin` della richiesta |
+| `SMTP_HOST` | *(vuoto)* | Host del server SMTP per inviare email con Magic Link e PIN a 6 cifre. Se lasciato vuoto, attiva la modalità fallback locale (mostra link e PIN nell'UI e nei log) |
+| `SMTP_PORT` | `587` | Porta SMTP (es. `587` con STARTTLS) |
+| `SMTP_USER` | *(vuoto)* | Username/email per l'autenticazione SMTP |
+| `SMTP_PASSWORD` | *(vuoto)* | Password o App Password SMTP |
+| `SMTP_FROM` | `Ortona Strade <noreply@comune.ortona.ch.it>` | Indirizzo mittente delle email |
+| `SMTP_TLS` | `true` | Abilita STARTTLS (`true` / `false`) |
 
 ### 2. Avvio dello stack Docker Compose
 ```bash
