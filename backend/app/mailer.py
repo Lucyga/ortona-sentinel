@@ -1,18 +1,29 @@
-"""SMTP email sender for Magic Link + 6-digit PIN authentication."""
+"""SMTP email sender for Magic Link + 6-digit PIN authentication with diagnostic error codes."""
 
 from email.message import EmailMessage
 import smtplib
+import socket
 import ssl
 
 from app.config import settings
+
+
+class SmtpDeliveryError(Exception):
+    def __init__(self, code: str, hint: str, raw: Exception):
+        self.code = code
+        self.hint = hint
+        self.raw = raw
+        super().__init__(f"[{code}] {hint}: {raw}")
 
 
 def send_magic_link_email(to_email: str, magic_link: str, pin_code: str) -> bool:
     """
     Send the Magic Link and 6-digit PIN email via SMTP if SMTP_HOST is configured.
     Returns True if sent via SMTP, False if running in local fallback mode.
+    Raises SmtpDeliveryError with a diagnostic code on failure.
     """
-    if not settings.SMTP_HOST.strip():
+    host = settings.SMTP_HOST.strip()
+    if not host:
         return False
 
     msg = EmailMessage()
@@ -51,17 +62,84 @@ def send_magic_link_email(to_email: str, magic_link: str, pin_code: str) -> bool
     msg.set_content(text_body)
     msg.add_alternative(html_body, subtype="html")
 
-    if settings.SMTP_TLS:
-        context = ssl.create_default_context()
-        with smtplib.SMTP(settings.SMTP_HOST, settings.SMTP_PORT, timeout=15) as server:
-            server.starttls(context=context)
-            if settings.SMTP_USER:
-                server.login(settings.SMTP_USER, settings.SMTP_PASSWORD)
-            server.send_message(msg)
-    else:
-        with smtplib.SMTP(settings.SMTP_HOST, settings.SMTP_PORT, timeout=15) as server:
-            if settings.SMTP_USER:
-                server.login(settings.SMTP_USER, settings.SMTP_PASSWORD)
-            server.send_message(msg)
+    port = settings.SMTP_PORT
+    user = settings.SMTP_USER.strip()
+    password = settings.SMTP_PASSWORD
+
+    try:
+        if port == 465:
+            context = ssl.create_default_context()
+            with smtplib.SMTP_SSL(host, port, context=context, timeout=15) as server:
+                if user:
+                    server.login(user, password)
+                server.send_message(msg)
+        elif settings.SMTP_TLS:
+            context = ssl.create_default_context()
+            with smtplib.SMTP(host, port, timeout=15) as server:
+                server.ehlo()
+                server.starttls(context=context)
+                server.ehlo()
+                if user:
+                    server.login(user, password)
+                server.send_message(msg)
+        else:
+            with smtplib.SMTP(host, port, timeout=15) as server:
+                if user:
+                    server.login(user, password)
+                server.send_message(msg)
+    except smtplib.SMTPAuthenticationError as exc:
+        raise SmtpDeliveryError(
+            "SMTP_AUTH_FAILED",
+            "Autenticazione rifiutata: verifica SMTP_USER e SMTP_PASSWORD (es. App Password).",
+            exc,
+        ) from exc
+    except smtplib.SMTPSenderRefused as exc:
+        raise SmtpDeliveryError(
+            "SMTP_SENDER_REJECTED",
+            "Mittente SMTP_FROM rifiutato dal server.",
+            exc,
+        ) from exc
+    except smtplib.SMTPRecipientsRefused as exc:
+        raise SmtpDeliveryError(
+            "SMTP_RECIPIENT_REJECTED",
+            "Indirizzo email destinatario rifiutato dal server SMTP.",
+            exc,
+        ) from exc
+    except smtplib.SMTPServerDisconnected as exc:
+        raise SmtpDeliveryError(
+            "SMTP_DISCONNECTED",
+            f"Connessione chiusa dal server su {host}:{port} (verifica porta 465 SSL vs 587 STARTTLS).",
+            exc,
+        ) from exc
+    except (ssl.SSLError, smtplib.SMTPNotSupportedError) as exc:
+        raise SmtpDeliveryError(
+            "SMTP_TLS_ERROR",
+            f"Errore TLS/SSL su {host}:{port} (verifica SMTP_PORT e SMTP_TLS).",
+            exc,
+        ) from exc
+    except socket.gaierror as exc:
+        raise SmtpDeliveryError(
+            "SMTP_DNS_ERROR",
+            f"Host SMTP_HOST '{host}' non raggiungibile o inesistente.",
+            exc,
+        ) from exc
+    except (TimeoutError, socket.timeout) as exc:
+        raise SmtpDeliveryError(
+            "SMTP_TIMEOUT",
+            f"Timeout connessione verso {host}:{port} (controlla porta o firewall).",
+            exc,
+        ) from exc
+    except ConnectionRefusedError as exc:
+        raise SmtpDeliveryError(
+            "SMTP_CONN_REFUSED",
+            f"Connessione rifiutata da {host}:{port}.",
+            exc,
+        ) from exc
+    except Exception as exc:
+        raise SmtpDeliveryError(
+            "SMTP_UNKNOWN",
+            f"Errore SMTP imprevisto ({type(exc).__name__}).",
+            exc,
+        ) from exc
 
     return True

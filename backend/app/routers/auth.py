@@ -9,7 +9,7 @@ from app.auth import create_access_token, get_current_user
 from app.config import settings
 from app.database import get_db
 from app.gamification import get_user_gamification
-from app.mailer import send_magic_link_email
+from app.mailer import SmtpDeliveryError, send_magic_link_email
 from app.models import MagicLinkToken, User, UserRole
 from app.schemas import (
     AuthResponse,
@@ -110,11 +110,11 @@ async def request_magic_link(
     link = f"{base_url}/?magic_token={raw_token}"
     try:
         sent_via_smtp = send_magic_link_email(normalized, link, pin_code)
-    except Exception as exc:
-        print(f"[SMTP ERROR] {exc}")
+    except SmtpDeliveryError as exc:
+        print(f"[SMTP ERROR] [{exc.code}] {exc.raw}")
         raise HTTPException(
             status_code=status.HTTP_502_BAD_GATEWAY,
-            detail="Errore nell'invio dell'email di accesso. Riprova tra poco.",
+            detail=f"Errore invio email [{exc.code}]: {exc.hint}",
         )
 
     if sent_via_smtp:
