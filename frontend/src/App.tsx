@@ -1,14 +1,18 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useMemo, useState } from 'react';
 import {
   BarChart3,
+  Check,
   LogIn,
   LogOut,
+  MapPin,
   Plus,
   Search,
   ShieldCheck,
+  X,
 } from 'lucide-react';
 import {
   fetchMe,
+  fetchReportsGeoJson,
   fetchRoadDetail,
   fetchRoads,
   fetchStats,
@@ -25,25 +29,40 @@ import { ReportModal } from './components/ReportModal';
 import { RoadBottomSheet } from './components/RoadBottomSheet';
 import {
   ROAD_COMPETENCE_META,
+  type ReportGeoJsonCollection,
   type RoadCompetence,
   type RoadDetail,
   type RoadFeatureCollection,
+  type RoadStatus,
   type StatsData,
   type User,
 } from './types';
 
 export default function App() {
   const [roads, setRoads] = useState<RoadFeatureCollection | null>(null);
+  const [reportsGeoJson, setReportsGeoJson] = useState<ReportGeoJsonCollection | null>(null);
   const [searchQuery, setSearchQuery] = useState('');
+  const [searchFocused, setSearchFocused] = useState(false);
   const [competenceFilter, setCompetenceFilter] = useState<RoadCompetence | ''>('');
+  const [statusFilter, setStatusFilter] = useState<RoadStatus | ''>('');
+
   const [selectedRoadId, setSelectedRoadId] = useState<number | null>(null);
   const [roadDetail, setRoadDetail] = useState<RoadDetail | null>(null);
   const [detailLoading, setDetailLoading] = useState(false);
 
   const [user, setUser] = useState<User | null>(null);
   const [userLocation, setUserLocation] = useState<{ lat: number; lon: number } | null>(null);
+  const [flyToTarget, setFlyToTarget] = useState<{
+    lat: number;
+    lon: number;
+    zoom?: number;
+    ts: number;
+  } | null>(null);
 
   const [reportOpen, setReportOpen] = useState(false);
+  const [pickMode, setPickMode] = useState(false);
+  const [pickedLocation, setPickedLocation] = useState<{ lat: number; lon: number } | null>(null);
+
   const [authOpen, setAuthOpen] = useState(false);
   const [dashboardOpen, setDashboardOpen] = useState(false);
   const [adminOpen, setAdminOpen] = useState(false);
@@ -57,37 +76,47 @@ export default function App() {
     setTimeout(() => setToast(null), 3500);
   }, []);
 
-  const loadRoads = useCallback(
-    async (q?: string, comp: RoadCompetence | '' = competenceFilter) => {
+  const loadMapData = useCallback(
+    async (
+      comp: RoadCompetence | '' = competenceFilter,
+      stato: RoadStatus | '' = statusFilter
+    ) => {
       try {
-        const data = await fetchRoads({
-          q: q && q.trim().length >= 2 ? q : undefined,
-          competenza: comp || undefined,
-        });
-        setRoads(data);
+        const [roadsData, reportsData] = await Promise.all([
+          fetchRoads({
+            competenza: comp || undefined,
+            stato: stato || undefined,
+          }),
+          fetchReportsGeoJson(),
+        ]);
+        setRoads(roadsData);
+        setReportsGeoJson(reportsData);
       } catch (err) {
-        console.error('Errore caricamento strade:', err);
+        console.error('Errore caricamento mappa:', err);
       }
     },
-    [competenceFilter]
+    [competenceFilter, statusFilter]
   );
 
-  const loadRoadDetail = useCallback(async (roadId: number) => {
-    setSelectedRoadId(roadId);
-    setDetailLoading(true);
-    try {
-      const detail = await fetchRoadDetail(roadId);
-      setRoadDetail(detail);
-    } catch (err) {
-      showToast(err instanceof Error ? err.message : 'Errore caricamento strada');
-    } finally {
-      setDetailLoading(false);
-    }
-  }, [showToast]);
+  const loadRoadDetail = useCallback(
+    async (roadId: number) => {
+      setSelectedRoadId(roadId);
+      setDetailLoading(true);
+      try {
+        const detail = await fetchRoadDetail(roadId);
+        setRoadDetail(detail);
+      } catch (err) {
+        showToast(err instanceof Error ? err.message : 'Errore caricamento strada');
+      } finally {
+        setDetailLoading(false);
+      }
+    },
+    [showToast]
+  );
 
   useEffect(() => {
-    loadRoads();
-  }, [loadRoads]);
+    loadMapData();
+  }, [loadMapData]);
 
   useEffect(() => {
     const params = new URLSearchParams(window.location.search);
@@ -111,11 +140,45 @@ export default function App() {
     }
   }, [showToast]);
 
+  const searchResults = useMemo(() => {
+    const q = searchQuery.trim().toLowerCase();
+    if (!roads || q.length < 2) return [];
+    const seen = new Set<string>();
+    const matches: RoadFeatureCollection['features'] = [];
+    for (const f of roads.features) {
+      const name = f.properties.nome_via;
+      if (!name || name === 'Strada senza nome') continue;
+      if (name.toLowerCase().includes(q)) {
+        const key = `${name}-${f.properties.competenza}`;
+        if (!seen.has(key)) {
+          seen.add(key);
+          matches.push(f);
+          if (matches.length >= 8) break;
+        }
+      }
+    }
+    return matches;
+  }, [roads, searchQuery]);
+
+  const handleSelectSearchFeature = (feature: RoadFeatureCollection['features'][number]) => {
+    const coords = feature.geometry.coordinates;
+    if (coords.length > 0) {
+      const mid = coords[Math.floor(coords.length / 2)];
+      setFlyToTarget({ lon: mid[0], lat: mid[1], zoom: 16.5, ts: Date.now() });
+    }
+    setSearchFocused(false);
+    setSearchQuery(feature.properties.nome_via);
+    loadRoadDetail(feature.properties.id);
+  };
+
   const handleOpenReport = () => {
     if (navigator.geolocation) {
       navigator.geolocation.getCurrentPosition(
         (pos) => {
-          setUserLocation({ lat: pos.coords.latitude, lon: pos.coords.longitude });
+          const coords = { lat: pos.coords.latitude, lon: pos.coords.longitude };
+          setUserLocation(coords);
+          setPickedLocation(coords);
+          setFlyToTarget({ ...coords, zoom: 16, ts: Date.now() });
         },
         () => {},
         { enableHighAccuracy: true, timeout: 6000 }
@@ -137,7 +200,7 @@ export default function App() {
     }
   };
 
-  const handleUpvote = async (reportId: number) => {
+  const handleUpvote = async (reportId: number, openRoadId?: number) => {
     if (!user) {
       setAuthOpen(true);
       showToast('Accedi rapidamente per confermare la segnalazione.');
@@ -146,10 +209,12 @@ export default function App() {
     try {
       await upvoteReport(reportId);
       showToast('Segnalazione confermata!');
-      if (selectedRoadId) {
-        await loadRoadDetail(selectedRoadId);
+      setReportOpen(false);
+      const targetRoadId = openRoadId ?? selectedRoadId;
+      if (targetRoadId) {
+        await loadRoadDetail(targetRoadId);
       }
-      await loadRoads(searchQuery);
+      await loadMapData();
     } catch (err) {
       showToast(err instanceof Error ? err.message : 'Impossibile confermare');
     }
@@ -165,93 +230,185 @@ export default function App() {
     <div className="relative h-dvh w-screen overflow-hidden bg-slate-950">
       <MapView
         roads={roads}
+        reportsGeoJson={reportsGeoJson}
         selectedRoadId={selectedRoadId}
         onSelectRoad={loadRoadDetail}
         userLocation={userLocation}
+        flyToTarget={flyToTarget}
+        pickMode={pickMode}
+        pickedLocation={pickedLocation}
+        onPickLocation={setPickedLocation}
       />
 
       {/* Top Floating Bar */}
-      <header className="pointer-events-none fixed inset-x-0 top-0 z-20 p-3 sm:p-4">
-        <div className="mx-auto flex max-w-2xl items-center gap-2">
-          <div className="pointer-events-auto flex flex-1 items-center gap-2 rounded-2xl border border-slate-800/90 bg-slate-900/90 px-3 py-2 shadow-xl backdrop-blur-md">
-            <Search className="h-4 w-4 shrink-0 text-slate-400" />
-            <input
-              type="search"
-              value={searchQuery}
+      {!pickMode && (
+        <header className="pointer-events-none fixed inset-x-0 top-0 z-20 p-3 sm:p-4">
+          <div className="mx-auto flex max-w-2xl items-start gap-2">
+            <div className="pointer-events-auto relative flex-1">
+              <div className="flex items-center gap-2 rounded-2xl border border-slate-800/90 bg-slate-900/95 px-3 py-2 shadow-xl backdrop-blur-md">
+                <Search className="h-4 w-4 shrink-0 text-slate-400" />
+                <input
+                  type="search"
+                  value={searchQuery}
+                  onFocus={() => setSearchFocused(true)}
+                  onBlur={() => setTimeout(() => setSearchFocused(false), 180)}
+                  onChange={(e) => {
+                    setSearchQuery(e.target.value);
+                    setSearchFocused(true);
+                  }}
+                  placeholder="Cerca via a Ortona..."
+                  aria-label="Cerca via a Ortona"
+                  className="w-full bg-transparent text-sm text-white placeholder:text-slate-400 focus:outline-none"
+                />
+                {searchQuery && (
+                  <button
+                    type="button"
+                    onClick={() => setSearchQuery('')}
+                    aria-label="Pulisci ricerca"
+                    className="rounded-full p-0.5 text-slate-400 hover:text-white"
+                  >
+                    <X className="h-3.5 w-3.5" />
+                  </button>
+                )}
+              </div>
+
+              {/* Autocomplete Dropdown */}
+              {searchFocused && searchResults.length > 0 && (
+                <ul
+                  role="listbox"
+                  className="absolute inset-x-0 top-full z-30 mt-1.5 max-h-60 overflow-y-auto rounded-2xl border border-slate-800 bg-slate-900/95 p-1.5 shadow-2xl backdrop-blur-md"
+                >
+                  {searchResults.map((feat) => (
+                    <li key={feat.id}>
+                      <button
+                        type="button"
+                        onMouseDown={() => handleSelectSearchFeature(feat)}
+                        className="flex w-full items-center justify-between gap-2 rounded-xl px-3 py-2 text-left text-sm text-slate-100 hover:bg-slate-800"
+                      >
+                        <span className="truncate font-medium">{feat.properties.nome_via}</span>
+                        <span className="shrink-0 text-[11px] text-slate-400">
+                          {ROAD_COMPETENCE_META[feat.properties.competenza]?.label ?? 'Comunale'}
+                        </span>
+                      </button>
+                    </li>
+                  ))}
+                </ul>
+              )}
+            </div>
+
+            <button
+              type="button"
+              onClick={user ? handleLogout : () => setAuthOpen(true)}
+              className="pointer-events-auto flex items-center gap-1.5 rounded-2xl border border-slate-800/90 bg-slate-900/95 px-3.5 py-2.5 text-xs font-semibold text-slate-100 shadow-xl backdrop-blur-md hover:bg-slate-800"
+            >
+              {user ? (
+                <>
+                  {user.role === 'admin' && <ShieldCheck className="h-4 w-4 text-blue-400" />}
+                  <span className="hidden sm:inline">{user.display_name || user.email}</span>
+                  <LogOut className="h-4 w-4 text-slate-400" />
+                </>
+              ) : (
+                <>
+                  <LogIn className="h-4 w-4 text-emerald-400" />
+                  <span>Accedi</span>
+                </>
+              )}
+            </button>
+          </div>
+
+          {/* Status & Competence Filter Bar */}
+          <div className="mx-auto mt-2 flex max-w-2xl flex-wrap items-center justify-between gap-2 px-1">
+            <div className="pointer-events-auto flex flex-wrap gap-1.5">
+              {(
+                [
+                  { value: '', label: 'Tutte', dot: 'bg-slate-400' },
+                  { value: 'critico', label: 'Critiche', dot: 'bg-red-500' },
+                  { value: 'usurato', label: 'Usurate', dot: 'bg-amber-500' },
+                  { value: 'in_lavorazione', label: 'Lavori', dot: 'bg-blue-500' },
+                  { value: 'ripristinato', label: 'Ripristinate', dot: 'bg-emerald-500' },
+                ] as const
+              ).map((item) => {
+                const active = statusFilter === item.value;
+                return (
+                  <button
+                    key={item.label}
+                    type="button"
+                    onClick={() => {
+                      const next = item.value as RoadStatus | '';
+                      setStatusFilter(next);
+                      loadMapData(competenceFilter, next);
+                    }}
+                    className={`inline-flex items-center gap-1.5 rounded-full border px-2.5 py-0.5 text-[11px] font-medium backdrop-blur transition ${
+                      active
+                        ? 'border-emerald-500 bg-slate-900 text-white shadow'
+                        : 'border-slate-800 bg-slate-900/85 text-slate-300 hover:bg-slate-800'
+                    }`}
+                  >
+                    <span className={`h-2 w-2 rounded-full ${item.dot}`} />
+                    {item.label}
+                  </button>
+                );
+              })}
+            </div>
+
+            <select
+              aria-label="Filtra per competenza stradale"
+              value={competenceFilter}
               onChange={(e) => {
-                const val = e.target.value;
-                setSearchQuery(val);
-                if (val.trim().length === 0 || val.trim().length >= 2) {
-                  loadRoads(val);
-                }
+                const val = e.target.value as RoadCompetence | '';
+                setCompetenceFilter(val);
+                loadMapData(val, statusFilter);
               }}
-              placeholder="Cerca via a Ortona..."
-              aria-label="Cerca via a Ortona"
-              className="w-full bg-transparent text-sm text-white placeholder:text-slate-400 focus:outline-none"
-            />
+              className="pointer-events-auto rounded-full border border-slate-800 bg-slate-900/90 px-3 py-1 text-[11px] font-semibold text-slate-200 backdrop-blur focus:outline-none"
+            >
+              <option value="">Tutte le competenze</option>
+              {(Object.keys(ROAD_COMPETENCE_META) as RoadCompetence[]).map((key) => (
+                <option key={key} value={key}>
+                  {ROAD_COMPETENCE_META[key].label}
+                </option>
+              ))}
+            </select>
           </div>
+        </header>
+      )}
 
-          <button
-            type="button"
-            onClick={user ? handleLogout : () => setAuthOpen(true)}
-            className="pointer-events-auto flex items-center gap-1.5 rounded-2xl border border-slate-800/90 bg-slate-900/90 px-3.5 py-2.5 text-xs font-semibold text-slate-100 shadow-xl backdrop-blur-md hover:bg-slate-800"
-          >
-            {user ? (
-              <>
-                {user.role === 'admin' && <ShieldCheck className="h-4 w-4 text-blue-400" />}
-                <span className="hidden sm:inline">{user.display_name || user.email}</span>
-                <LogOut className="h-4 w-4 text-slate-400" />
-              </>
-            ) : (
-              <>
-                <LogIn className="h-4 w-4 text-emerald-400" />
-                <span>Accedi</span>
-              </>
-            )}
-          </button>
-        </div>
-
-        {/* Compact Legend & Competence Filter */}
-        <div className="mx-auto mt-2 flex max-w-2xl flex-wrap items-center justify-between gap-2 px-1">
-          <div className="flex flex-wrap gap-1.5">
-            {[
-              { label: 'Ottimo', color: 'bg-emerald-500' },
-              { label: 'Usurato', color: 'bg-amber-500' },
-              { label: 'Critico', color: 'bg-red-500' },
-              { label: 'Lavori', color: 'bg-blue-500' },
-            ].map((item) => (
-              <span
-                key={item.label}
-                className="inline-flex items-center gap-1.5 rounded-full border border-slate-800 bg-slate-900/85 px-2.5 py-0.5 text-[11px] font-medium text-slate-200 backdrop-blur"
+      {/* Map Pick Mode Banner */}
+      {pickMode && (
+        <div className="fixed inset-x-0 bottom-6 z-30 mx-auto flex max-w-md flex-col gap-2.5 px-4">
+          <div className="rounded-2xl border border-emerald-500/50 bg-slate-900/95 p-3.5 text-center shadow-2xl backdrop-blur-md">
+            <p className="flex items-center justify-center gap-1.5 text-xs font-semibold text-emerald-300">
+              <MapPin className="h-4 w-4" />
+              Tocca la mappa o trascina il pin sulla strada da segnalare
+            </p>
+            <div className="mt-3 flex gap-2">
+              <button
+                type="button"
+                onClick={() => {
+                  setPickMode(false);
+                  setReportOpen(true);
+                }}
+                className="flex flex-1 items-center justify-center gap-1.5 rounded-xl bg-emerald-500 py-2 text-xs font-bold text-slate-950 hover:bg-emerald-400"
               >
-                <span className={`h-2 w-2 rounded-full ${item.color}`} />
-                {item.label}
-              </span>
-            ))}
+                <Check className="h-4 w-4" />
+                Conferma posizione
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setPickMode(false);
+                  setReportOpen(true);
+                }}
+                className="rounded-xl bg-slate-800 px-4 py-2 text-xs font-semibold text-slate-300 hover:bg-slate-700"
+              >
+                Annulla
+              </button>
+            </div>
           </div>
-
-          <select
-            aria-label="Filtra per competenza stradale"
-            value={competenceFilter}
-            onChange={(e) => {
-              const val = e.target.value as RoadCompetence | '';
-              setCompetenceFilter(val);
-              loadRoads(searchQuery, val);
-            }}
-            className="pointer-events-auto rounded-full border border-slate-800 bg-slate-900/90 px-3 py-1 text-[11px] font-semibold text-slate-200 backdrop-blur focus:outline-none"
-          >
-            <option value="">Tutte le competenze</option>
-            {(Object.keys(ROAD_COMPETENCE_META) as RoadCompetence[]).map((key) => (
-              <option key={key} value={key}>
-                {ROAD_COMPETENCE_META[key].label}
-              </option>
-            ))}
-          </select>
         </div>
-      </header>
+      )}
 
       {/* Bottom Floating Navigation & Central "+" CTA */}
-      {!selectedRoadId && (
+      {!selectedRoadId && !pickMode && (
         <nav
           aria-label="Azioni principali"
           className="pointer-events-none fixed inset-x-0 bottom-5 z-20 flex items-center justify-center px-4"
@@ -304,7 +461,7 @@ export default function App() {
           setSelectedRoadId(null);
           setRoadDetail(null);
         }}
-        onUpvote={handleUpvote}
+        onUpvote={(reportId) => handleUpvote(reportId)}
         onOpenAdminModal={() => setAdminOpen(true)}
       />
 
@@ -312,10 +469,16 @@ export default function App() {
       <ReportModal
         open={reportOpen}
         onClose={() => setReportOpen(false)}
-        initialCoords={userLocation}
+        initialCoords={pickedLocation ?? userLocation}
+        onRequestMapPick={(coords) => {
+          setPickedLocation(coords);
+          setReportOpen(false);
+          setPickMode(true);
+        }}
+        onConfirmExisting={(reportId, roadId) => handleUpvote(reportId, roadId)}
         onSuccess={async () => {
           showToast('Segnalazione inviata e agganciata alla strada!');
-          await loadRoads(searchQuery);
+          await loadMapData();
           if (selectedRoadId) await loadRoadDetail(selectedRoadId);
         }}
       />
@@ -337,7 +500,7 @@ export default function App() {
         onClose={() => setAdminOpen(false)}
         onSuccess={async () => {
           showToast('Stato lavori aggiornato!');
-          await loadRoads(searchQuery);
+          await loadMapData();
           if (selectedRoadId) await loadRoadDetail(selectedRoadId);
         }}
       />

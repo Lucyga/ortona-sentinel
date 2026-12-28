@@ -6,13 +6,56 @@ from app.auth import get_current_user, get_current_user_optional
 from app.database import get_db
 from app.models import Report, ReportSeverity, ReportStatus, ReportUpvote, Road, User
 from app.privacy import process_and_save_photo
-from app.schemas import ReportOut
+from app.schemas import GeoJSONFeature, GeoJSONFeatureCollection, ReportOut
 from app.services import recalculate_road_gravity
 
 router = APIRouter(prefix="/api/reports", tags=["Reports"])
 
 MAX_UPLOAD_BYTES = 10 * 1024 * 1024  # 10 MB
 SNAP_RADIUS_METERS = 25
+
+
+@router.get("/geojson", response_model=GeoJSONFeatureCollection)
+async def list_active_reports_geojson(db: AsyncSession = Depends(get_db)):
+    """Restituisce le segnalazioni attive (aperta / in_lavorazione) in formato GeoJSON Point."""
+    sql = text(
+        """
+        SELECT
+            rep.id,
+            rep.road_id,
+            rep.gravita,
+            rep.stato,
+            rep.upvotes_count,
+            rep.nota,
+            rep.foto_url,
+            r.nome_via,
+            ST_Y(rep.geometria) AS lat,
+            ST_X(rep.geometria) AS lon
+        FROM reports rep
+        JOIN roads r ON r.id = rep.road_id
+        WHERE rep.stato IN ('aperta', 'in_lavorazione')
+        ORDER BY rep.created_at DESC
+        """
+    )
+    rows = (await db.execute(sql)).mappings().all()
+    features = [
+        GeoJSONFeature(
+            id=row["id"],
+            geometry={"type": "Point", "coordinates": [row["lon"], row["lat"]]},
+            properties={
+                "id": row["id"],
+                "road_id": row["road_id"],
+                "nome_via": row["nome_via"] or "Strada senza nome",
+                "gravita": row["gravita"],
+                "stato": row["stato"],
+                "upvotes_count": row["upvotes_count"],
+                "nota": row["nota"],
+                "foto_url": row["foto_url"],
+            },
+        )
+        for row in rows
+    ]
+    return GeoJSONFeatureCollection(features=features)
 
 
 @router.post("", response_model=ReportOut, status_code=status.HTTP_201_CREATED)

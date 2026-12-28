@@ -1,9 +1,11 @@
 import type {
+  ReportGeoJsonCollection,
   ReportSeverity,
   RoadCompetence,
   RoadDetail,
   RoadFeatureCollection,
   RoadStatus,
+  SnapPreviewResponse,
   StatsData,
   User,
 } from '../types';
@@ -51,6 +53,17 @@ export async function fetchRoads(params?: {
 
 export async function fetchRoadDetail(roadId: number): Promise<RoadDetail> {
   return apiFetch<RoadDetail>(`/api/roads/${roadId}`);
+}
+
+export async function fetchReportsGeoJson(): Promise<ReportGeoJsonCollection> {
+  return apiFetch<ReportGeoJsonCollection>('/api/reports/geojson');
+}
+
+export async function fetchSnapPreview(
+  lat: number,
+  lon: number
+): Promise<SnapPreviewResponse> {
+  return apiFetch<SnapPreviewResponse>(`/api/roads/snap?lat=${lat}&lon=${lon}`);
 }
 
 export async function createReport(formData: FormData) {

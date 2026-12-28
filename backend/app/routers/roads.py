@@ -88,6 +88,93 @@ async def list_roads_geojson(
     return GeoJSONFeatureCollection(features=features)
 
 
+@router.get("/snap")
+async def snap_preview(
+    lat: float = Query(...),
+    lon: float = Query(...),
+    db: AsyncSession = Depends(get_db),
+):
+    """Anteprima snap-to-road entro 25m e controllo segnalazioni aperte entro 15m."""
+    snap_sql = text(
+        """
+        SELECT
+            id,
+            nome_via,
+            competenza,
+            stato_attuale,
+            ST_Distance(
+                geometria::geography,
+                ST_SetSRID(ST_MakePoint(:lon, :lat), 4326)::geography
+            ) AS dist_m,
+            ST_Y(ST_ClosestPoint(geometria, ST_SetSRID(ST_MakePoint(:lon, :lat), 4326))) AS snapped_lat,
+            ST_X(ST_ClosestPoint(geometria, ST_SetSRID(ST_MakePoint(:lon, :lat), 4326))) AS snapped_lon
+        FROM roads
+        WHERE ST_DWithin(
+            geometria::geography,
+            ST_SetSRID(ST_MakePoint(:lon, :lat), 4326)::geography,
+            25
+        )
+        ORDER BY dist_m ASC
+        LIMIT 1
+        """
+    )
+    road_row = (await db.execute(snap_sql, {"lat": lat, "lon": lon})).mappings().first()
+
+    if not road_row:
+        return {"snapped": False, "road": None, "nearby_reports": []}
+
+    nearby_sql = text(
+        """
+        SELECT
+            id,
+            road_id,
+            gravita,
+            nota,
+            foto_url,
+            upvotes_count,
+            ST_Distance(
+                geometria::geography,
+                ST_SetSRID(ST_MakePoint(:lon, :lat), 4326)::geography
+            ) AS dist_m
+        FROM reports
+        WHERE stato IN ('aperta', 'in_lavorazione')
+          AND ST_DWithin(
+              geometria::geography,
+              ST_SetSRID(ST_MakePoint(:lon, :lat), 4326)::geography,
+              15
+          )
+        ORDER BY dist_m ASC
+        LIMIT 3
+        """
+    )
+    nearby_rows = (await db.execute(nearby_sql, {"lat": lat, "lon": lon})).mappings().all()
+
+    return {
+        "snapped": True,
+        "road": {
+            "id": road_row["id"],
+            "nome_via": road_row["nome_via"] or "Strada senza nome",
+            "competenza": road_row["competenza"],
+            "stato_attuale": road_row["stato_attuale"],
+            "dist_m": round(float(road_row["dist_m"]), 1),
+            "snapped_lat": float(road_row["snapped_lat"]),
+            "snapped_lon": float(road_row["snapped_lon"]),
+        },
+        "nearby_reports": [
+            {
+                "id": r["id"],
+                "road_id": r["road_id"],
+                "gravita": r["gravita"],
+                "nota": r["nota"],
+                "foto_url": r["foto_url"],
+                "upvotes_count": r["upvotes_count"],
+                "dist_m": round(float(r["dist_m"]), 1),
+            }
+            for r in nearby_rows
+        ],
+    }
+
+
 @router.get("/{road_id}", response_model=RoadDetailOut)
 async def get_road_detail(
     road_id: int,

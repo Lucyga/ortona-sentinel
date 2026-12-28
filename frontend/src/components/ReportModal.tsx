@@ -1,13 +1,27 @@
 import { useEffect, useState } from 'react';
-import { Camera, LocateFixed, X } from 'lucide-react';
-import { createReport } from '../api/client';
+import {
+  AlertTriangle,
+  Camera,
+  CheckCircle2,
+  LocateFixed,
+  MapPin,
+  ThumbsUp,
+  X,
+} from 'lucide-react';
+import { createReport, fetchSnapPreview } from '../api/client';
 import { useModalDialog } from '../hooks/useModalDialog';
-import { SEVERITY_LABELS, type ReportSeverity } from '../types';
+import {
+  SEVERITY_LABELS,
+  type ReportSeverity,
+  type SnapPreviewResponse,
+} from '../types';
 
 interface ReportModalProps {
   open: boolean;
   onClose: () => void;
   onSuccess: () => void;
+  onRequestMapPick: (currentCoords: { lat: number; lon: number }) => void;
+  onConfirmExisting: (reportId: number, roadId: number) => void;
   initialCoords: { lat: number; lon: number } | null;
 }
 
@@ -15,6 +29,8 @@ export function ReportModal({
   open,
   onClose,
   onSuccess,
+  onRequestMapPick,
+  onConfirmExisting,
   initialCoords,
 }: ReportModalProps) {
   const dialogRef = useModalDialog(open, onClose);
@@ -29,12 +45,36 @@ export function ReportModal({
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
+  const [snapPreview, setSnapPreview] = useState<SnapPreviewResponse | null>(null);
+  const [snapLoading, setSnapLoading] = useState(false);
+
   useEffect(() => {
     if (initialCoords) {
       setLat(initialCoords.lat.toFixed(6));
       setLon(initialCoords.lon.toFixed(6));
     }
   }, [initialCoords]);
+
+  useEffect(() => {
+    if (!open) return;
+    const latNum = Number.parseFloat(lat);
+    const lonNum = Number.parseFloat(lon);
+    if (!Number.isFinite(latNum) || !Number.isFinite(lonNum)) return;
+
+    const timer = setTimeout(async () => {
+      setSnapLoading(true);
+      try {
+        const res = await fetchSnapPreview(latNum, lonNum);
+        setSnapPreview(res);
+      } catch {
+        setSnapPreview(null);
+      } finally {
+        setSnapLoading(false);
+      }
+    }, 250);
+
+    return () => clearTimeout(timer);
+  }, [open, lat, lon]);
 
   useEffect(() => {
     if (!photo) {
@@ -60,7 +100,7 @@ export function ReportModal({
         setGpsLoading(false);
       },
       () => {
-        setError('Impossibile rilevare la posizione GPS. Inserisci o verifica le coordinate.');
+        setError('Impossibile rilevare il GPS. Usa "Scegli su mappa" o inserisci le coordinate.');
         setGpsLoading(false);
       },
       { enableHighAccuracy: true, timeout: 10000 }
@@ -120,20 +160,35 @@ export function ReportModal({
 
         <form onSubmit={handleSubmit} className="mt-4 space-y-4">
           <div className="rounded-2xl border border-slate-800 bg-slate-950/60 p-3">
-            <div className="flex items-center justify-between">
+            <div className="flex flex-wrap items-center justify-between gap-2">
               <span className="text-xs font-semibold uppercase tracking-wide text-slate-400">
-                Posizione GPS (Snap entro 25m)
+                Posizione (Snap entro 25m)
               </span>
-              <button
-                type="button"
-                onClick={detectGps}
-                disabled={gpsLoading}
-                className="inline-flex items-center gap-1.5 rounded-lg bg-sky-500/20 px-2.5 py-1 text-xs font-semibold text-sky-300 hover:bg-sky-500/30"
-              >
-                <LocateFixed className="h-3.5 w-3.5" />
-                {gpsLoading ? 'Rilevamento...' : 'Usa GPS'}
-              </button>
+              <div className="flex items-center gap-1.5">
+                <button
+                  type="button"
+                  onClick={() => {
+                    const latNum = Number.parseFloat(lat) || 42.3556;
+                    const lonNum = Number.parseFloat(lon) || 14.4036;
+                    onRequestMapPick({ lat: latNum, lon: lonNum });
+                  }}
+                  className="inline-flex items-center gap-1 rounded-lg bg-emerald-500/20 px-2.5 py-1 text-xs font-semibold text-emerald-300 hover:bg-emerald-500/30"
+                >
+                  <MapPin className="h-3.5 w-3.5" />
+                  Scegli su mappa
+                </button>
+                <button
+                  type="button"
+                  onClick={detectGps}
+                  disabled={gpsLoading}
+                  className="inline-flex items-center gap-1 rounded-lg bg-sky-500/20 px-2.5 py-1 text-xs font-semibold text-sky-300 hover:bg-sky-500/30"
+                >
+                  <LocateFixed className="h-3.5 w-3.5" />
+                  {gpsLoading ? 'GPS...' : 'Usa GPS'}
+                </button>
+              </div>
             </div>
+
             <div className="mt-2 grid grid-cols-2 gap-2">
               <label className="text-xs text-slate-400">
                 Latitudine
@@ -158,7 +213,67 @@ export function ReportModal({
                 />
               </label>
             </div>
+
+            {/* Live Snap-to-Road Preview */}
+            <div className="mt-2.5 text-xs">
+              {snapLoading ? (
+                <span className="text-slate-400">Verifica strada più vicina...</span>
+              ) : snapPreview?.snapped && snapPreview.road ? (
+                <div className="flex items-center gap-1.5 rounded-xl bg-emerald-500/15 px-2.5 py-1.5 text-emerald-300">
+                  <CheckCircle2 className="h-3.5 w-3.5 shrink-0" />
+                  <span>
+                    Agganciata a: <strong>{snapPreview.road.nome_via}</strong> ({snapPreview.road.dist_m} m)
+                  </span>
+                </div>
+              ) : snapPreview && !snapPreview.snapped ? (
+                <div className="flex items-center gap-1.5 rounded-xl bg-amber-500/15 px-2.5 py-1.5 text-amber-300">
+                  <AlertTriangle className="h-3.5 w-3.5 shrink-0" />
+                  <span>Nessuna strada di Ortona entro 25 m: sposta il pin su una via.</span>
+                </div>
+              ) : null}
+            </div>
           </div>
+
+          {/* Nearby duplicate warning (15m) */}
+          {snapPreview?.nearby_reports && snapPreview.nearby_reports.length > 0 && (
+            <div className="rounded-2xl border border-amber-500/40 bg-amber-500/10 p-3">
+              <p className="flex items-center gap-1.5 text-xs font-semibold text-amber-300">
+                <AlertTriangle className="h-4 w-4 shrink-0" />
+                Esiste già una segnalazione entro 15 m
+              </p>
+              <div className="mt-2 flex items-center gap-2.5">
+                <img
+                  src={snapPreview.nearby_reports[0].foto_url}
+                  alt="Segnalazione vicina"
+                  className="h-12 w-12 shrink-0 rounded-lg object-cover"
+                />
+                <div className="min-w-0 flex-1 text-xs">
+                  <p className="font-medium text-white">
+                    {SEVERITY_LABELS[snapPreview.nearby_reports[0].gravita]} ({snapPreview.nearby_reports[0].dist_m} m)
+                  </p>
+                  {snapPreview.nearby_reports[0].nota && (
+                    <p className="truncate text-slate-300">{snapPreview.nearby_reports[0].nota}</p>
+                  )}
+                </div>
+                <button
+                  type="button"
+                  onClick={() =>
+                    onConfirmExisting(
+                      snapPreview.nearby_reports[0].id,
+                      snapPreview.nearby_reports[0].road_id
+                    )
+                  }
+                  className="inline-flex shrink-0 items-center gap-1 rounded-xl bg-amber-400 px-2.5 py-1.5 text-xs font-bold text-slate-950 hover:bg-amber-300"
+                >
+                  <ThumbsUp className="h-3.5 w-3.5" />
+                  Conferma ({snapPreview.nearby_reports[0].upvotes_count})
+                </button>
+              </div>
+              <p className="mt-1.5 text-[11px] text-slate-400">
+                Se si tratta di un dissesto diverso, puoi comunque inviare una nuova segnalazione qui sotto.
+              </p>
+            </div>
+          )}
 
           <div>
             <span className="block text-xs font-semibold uppercase tracking-wide text-slate-400">
@@ -239,7 +354,7 @@ export function ReportModal({
 
           <button
             type="submit"
-            disabled={submitting}
+            disabled={submitting || (snapPreview !== null && !snapPreview.snapped)}
             className="w-full rounded-2xl bg-emerald-500 py-3 text-sm font-bold text-slate-950 shadow-lg shadow-emerald-500/20 hover:bg-emerald-400 disabled:opacity-60"
           >
             {submitting ? 'Invio e snap-to-road...' : 'Invia Segnalazione'}

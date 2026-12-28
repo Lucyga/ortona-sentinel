@@ -1,29 +1,48 @@
 import { useEffect, useRef } from 'react';
 import maplibregl from 'maplibre-gl';
-import type { RoadFeatureCollection } from '../types';
+import type { ReportGeoJsonCollection, RoadFeatureCollection } from '../types';
 
 interface MapViewProps {
   roads: RoadFeatureCollection | null;
+  reportsGeoJson: ReportGeoJsonCollection | null;
   selectedRoadId: number | null;
   onSelectRoad: (roadId: number) => void;
   userLocation: { lat: number; lon: number } | null;
+  flyToTarget: { lat: number; lon: number; zoom?: number; ts: number } | null;
+  pickMode: boolean;
+  pickedLocation: { lat: number; lon: number } | null;
+  onPickLocation: (coords: { lat: number; lon: number }) => void;
 }
 
 const ORTONA_CENTER: [number, number] = [14.4036, 42.3556];
 
 export function MapView({
   roads,
+  reportsGeoJson,
   selectedRoadId,
   onSelectRoad,
   userLocation,
+  flyToTarget,
+  pickMode,
+  pickedLocation,
+  onPickLocation,
 }: MapViewProps) {
   const containerRef = useRef<HTMLDivElement | null>(null);
   const mapRef = useRef<maplibregl.Map | null>(null);
   const userMarkerRef = useRef<maplibregl.Marker | null>(null);
+  const pickMarkerRef = useRef<maplibregl.Marker | null>(null);
+
   const onSelectRef = useRef(onSelectRoad);
   onSelectRef.current = onSelectRoad;
+  const pickModeRef = useRef(pickMode);
+  pickModeRef.current = pickMode;
+  const onPickRef = useRef(onPickLocation);
+  onPickRef.current = onPickLocation;
+
   const roadsRef = useRef(roads);
   roadsRef.current = roads;
+  const reportsRef = useRef(reportsGeoJson);
+  reportsRef.current = reportsGeoJson;
 
   useEffect(() => {
     if (!containerRef.current || mapRef.current) return;
@@ -60,7 +79,7 @@ export function MapView({
         paint: {
           'line-color': '#020617',
           'line-width': ['interpolate', ['linear'], ['zoom'], 12, 4, 16, 10],
-          'line-opacity': 0.75,
+          'line-opacity': 0.5,
         },
       });
 
@@ -74,8 +93,8 @@ export function MapView({
           'line-cap': 'round',
         },
         paint: {
-          'line-color': '#ffffff',
-          'line-width': ['interpolate', ['linear'], ['zoom'], 12, 6, 16, 12],
+          'line-color': '#0f172a',
+          'line-width': ['interpolate', ['linear'], ['zoom'], 12, 7, 16, 14],
           'line-opacity': 0.9,
         },
       });
@@ -111,19 +130,122 @@ export function MapView({
         },
       });
 
-      map.on('mouseenter', 'roads-line', () => {
-        map.getCanvas().style.cursor = 'pointer';
-      });
-      map.on('mouseleave', 'roads-line', () => {
-        map.getCanvas().style.cursor = '';
+      // Active reports source with clustering
+      map.addSource('ortona-reports', {
+        type: 'geojson',
+        data: reportsRef.current ?? { type: 'FeatureCollection', features: [] },
+        cluster: true,
+        clusterMaxZoom: 15,
+        clusterRadius: 42,
       });
 
-      map.on('click', 'roads-line', (e) => {
+      map.addLayer({
+        id: 'reports-clusters',
+        type: 'circle',
+        source: 'ortona-reports',
+        filter: ['has', 'point_count'],
+        paint: {
+          'circle-color': [
+            'step',
+            ['get', 'point_count'],
+            '#f59e0b',
+            5,
+            '#f97316',
+            15,
+            '#ef4444',
+          ],
+          'circle-radius': ['step', ['get', 'point_count'], 16, 5, 20, 15, 24],
+          'circle-stroke-width': 2,
+          'circle-stroke-color': '#ffffff',
+        },
+      });
+
+      map.addLayer({
+        id: 'reports-cluster-count',
+        type: 'symbol',
+        source: 'ortona-reports',
+        filter: ['has', 'point_count'],
+        layout: {
+          'text-field': ['get', 'point_count_abbreviated'],
+          'text-size': 12,
+        },
+        paint: {
+          'text-color': '#ffffff',
+        },
+      });
+
+      map.addLayer({
+        id: 'reports-unclustered',
+        type: 'circle',
+        source: 'ortona-reports',
+        filter: ['!', ['has', 'point_count']],
+        paint: {
+          'circle-color': [
+            'match',
+            ['get', 'gravita'],
+            'buca_singola',
+            '#f59e0b',
+            'asfalto_dissestato',
+            '#f97316',
+            'cedimento_grave',
+            '#ef4444',
+            '#ef4444',
+          ],
+          'circle-radius': 7,
+          'circle-stroke-width': 2,
+          'circle-stroke-color': '#ffffff',
+        },
+      });
+
+      for (const layerId of ['roads-line', 'reports-clusters', 'reports-unclustered']) {
+        map.on('mouseenter', layerId, () => {
+          if (!pickModeRef.current) map.getCanvas().style.cursor = 'pointer';
+        });
+        map.on('mouseleave', layerId, () => {
+          if (!pickModeRef.current) map.getCanvas().style.cursor = '';
+        });
+      }
+
+      map.on('click', 'reports-clusters', async (e) => {
+        if (pickModeRef.current) return;
         const feature = e.features?.[0];
-        const roadId = feature?.properties?.id;
+        const clusterId = feature?.properties?.cluster_id;
+        const src = map.getSource('ortona-reports') as maplibregl.GeoJSONSource | undefined;
+        if (!src || !feature || typeof clusterId !== 'number') return;
+        try {
+          const zoom = await src.getClusterExpansionZoom(clusterId);
+          const coords = (feature.geometry as GeoJSON.Point).coordinates as [number, number];
+          map.easeTo({ center: coords, zoom });
+        } catch {
+          // ignore cluster zoom error
+        }
+      });
+
+      map.on('click', 'reports-unclustered', (e) => {
+        if (pickModeRef.current) return;
+        const roadId = e.features?.[0]?.properties?.road_id;
         if (typeof roadId === 'number') {
           onSelectRef.current(roadId);
         }
+      });
+
+      map.on('click', 'roads-line', (e) => {
+        if (pickModeRef.current) return;
+        // Avoid double-triggering if user clicked directly on a report pin above the road
+        const reportHits = map.queryRenderedFeatures(e.point, {
+          layers: ['reports-clusters', 'reports-unclustered'],
+        });
+        if (reportHits.length > 0) return;
+
+        const roadId = e.features?.[0]?.properties?.id;
+        if (typeof roadId === 'number') {
+          onSelectRef.current(roadId);
+        }
+      });
+
+      map.on('click', (e) => {
+        if (!pickModeRef.current) return;
+        onPickRef.current({ lat: e.lngLat.lat, lon: e.lngLat.lng });
       });
     });
 
@@ -140,16 +262,22 @@ export function MapView({
     if (!map || !roads) return;
     const updateSource = () => {
       const src = map.getSource('ortona-roads') as maplibregl.GeoJSONSource | undefined;
-      if (src) {
-        src.setData(roads as GeoJSON.FeatureCollection);
-      }
+      if (src) src.setData(roads as GeoJSON.FeatureCollection);
     };
-    if (map.isStyleLoaded()) {
-      updateSource();
-    } else {
-      map.once('load', updateSource);
-    }
+    if (map.isStyleLoaded()) updateSource();
+    else map.once('load', updateSource);
   }, [roads]);
+
+  useEffect(() => {
+    const map = mapRef.current;
+    if (!map || !reportsGeoJson) return;
+    const updateSource = () => {
+      const src = map.getSource('ortona-reports') as maplibregl.GeoJSONSource | undefined;
+      if (src) src.setData(reportsGeoJson as GeoJSON.FeatureCollection);
+    };
+    if (map.isStyleLoaded()) updateSource();
+    else map.once('load', updateSource);
+  }, [reportsGeoJson]);
 
   useEffect(() => {
     const map = mapRef.current;
@@ -171,9 +299,41 @@ export function MapView({
     } else {
       userMarkerRef.current.setLngLat([userLocation.lon, userLocation.lat]);
     }
-
-    map.flyTo({ center: [userLocation.lon, userLocation.lat], zoom: 16, duration: 900 });
   }, [userLocation]);
+
+  useEffect(() => {
+    const map = mapRef.current;
+    if (!map || !flyToTarget) return;
+    map.flyTo({
+      center: [flyToTarget.lon, flyToTarget.lat],
+      zoom: flyToTarget.zoom ?? 16,
+      duration: 900,
+    });
+  }, [flyToTarget]);
+
+  useEffect(() => {
+    const map = mapRef.current;
+    if (!map) return;
+    map.getCanvas().style.cursor = pickMode ? 'crosshair' : '';
+
+    if (pickMode && pickedLocation) {
+      if (!pickMarkerRef.current) {
+        const marker = new maplibregl.Marker({ color: '#10b981', draggable: true })
+          .setLngLat([pickedLocation.lon, pickedLocation.lat])
+          .addTo(map);
+        marker.on('dragend', () => {
+          const ll = marker.getLngLat();
+          onPickRef.current({ lat: ll.lat, lon: ll.lng });
+        });
+        pickMarkerRef.current = marker;
+      } else {
+        pickMarkerRef.current.setLngLat([pickedLocation.lon, pickedLocation.lat]);
+      }
+    } else if (!pickMode && pickMarkerRef.current) {
+      pickMarkerRef.current.remove();
+      pickMarkerRef.current = null;
+    }
+  }, [pickMode, pickedLocation]);
 
   return <div ref={containerRef} className="h-full w-full" />;
 }

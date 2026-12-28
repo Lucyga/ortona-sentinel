@@ -54,6 +54,50 @@ export interface RoadFeatureCollection {
   }>;
 }
 
+export interface ReportGeoJsonCollection {
+  type: 'FeatureCollection';
+  features: Array<{
+    type: 'Feature';
+    id: number;
+    geometry: {
+      type: 'Point';
+      coordinates: [number, number];
+    };
+    properties: {
+      id: number;
+      road_id: number;
+      nome_via: string;
+      gravita: ReportSeverity;
+      stato: ReportStatus;
+      upvotes_count: number;
+      nota: string | null;
+      foto_url: string;
+    };
+  }>;
+}
+
+export interface SnapPreviewResponse {
+  snapped: boolean;
+  road: {
+    id: number;
+    nome_via: string;
+    competenza: RoadCompetence;
+    stato_attuale: RoadStatus;
+    dist_m: number;
+    snapped_lat: number;
+    snapped_lon: number;
+  } | null;
+  nearby_reports: Array<{
+    id: number;
+    road_id: number;
+    gravita: ReportSeverity;
+    nota: string | null;
+    foto_url: string;
+    upvotes_count: number;
+    dist_m: number;
+  }>;
+}
+
 export interface ReportItem {
   id: number;
   road_id: number;
