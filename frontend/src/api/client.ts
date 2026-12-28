@@ -103,6 +103,7 @@ export async function requestMagicLink(
   message: string;
   smtp_sent?: boolean;
   dev_magic_link?: string;
+  dev_pin?: string;
 }> {
   return apiFetch('/api/auth/magic-link', {
     method: 'POST',
@@ -118,6 +119,17 @@ export async function verifyMagicLink(
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({ token }),
+  });
+}
+
+export async function verifyPin(
+  email: string,
+  pin: string
+): Promise<{ access_token: string; user: User }> {
+  return apiFetch('/api/auth/verify-pin', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ email, pin }),
   });
 }
 

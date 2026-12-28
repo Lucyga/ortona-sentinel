@@ -16,6 +16,7 @@ from app.schemas import (
     GamificationOut,
     MagicLinkRequest,
     MagicLinkVerifyRequest,
+    PinVerifyRequest,
     ProfileUpdateRequest,
     UserOut,
 )
@@ -87,11 +88,14 @@ async def request_magic_link(
         )
 
     raw_token = secrets.token_urlsafe(32)
+    pin_code = f"{secrets.randbelow(1_000_000):06d}"
     expires_at = datetime.now(timezone.utc) + timedelta(minutes=15)
     ml = MagicLinkToken(
         email=normalized,
         display_name=payload.display_name.strip() if payload.display_name else None,
         token=raw_token,
+        pin_code=pin_code,
+        failed_attempts=0,
         expires_at=expires_at,
     )
     db.add(ml)
@@ -105,7 +109,7 @@ async def request_magic_link(
 
     link = f"{base_url}/?magic_token={raw_token}"
     try:
-        sent_via_smtp = send_magic_link_email(normalized, link)
+        sent_via_smtp = send_magic_link_email(normalized, link, pin_code)
     except Exception as exc:
         print(f"[SMTP ERROR] {exc}")
         raise HTTPException(
@@ -115,15 +119,16 @@ async def request_magic_link(
 
     if sent_via_smtp:
         return {
-            "message": "Magic link inviato alla tua email. Controlla la posta (anche nello spam).",
+            "message": "Email inviata! Inserisci il codice a 6 cifre qui sotto oppure clicca il Magic Link.",
             "smtp_sent": True,
         }
 
-    print(f"[MAGIC LINK - DEV FALLBACK] {normalized} -> {link}")
+    print(f"[MAGIC LINK - DEV FALLBACK] {normalized} -> PIN: {pin_code} | {link}")
     return {
-        "message": "SMTP non configurato: usa il link di accesso locale qui sotto.",
+        "message": "SMTP non configurato: inserisci il codice locale a 6 cifre o apri il link.",
         "smtp_sent": False,
         "dev_magic_link": link,
+        "dev_pin": pin_code,
     }
 
 
@@ -136,6 +141,62 @@ async def verify_magic_link(payload: MagicLinkVerifyRequest, db: AsyncSession = 
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
             detail="Magic link non valido o scaduto.",
+        )
+
+    user = await _get_or_create_user(db, ml.email, ml.display_name)
+    if not user.is_active:
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Account sospeso. Contatta l'amministratore.",
+        )
+
+    ml.used = True
+    user.is_verified = True
+    await db.commit()
+    await db.refresh(user)
+
+    token = create_access_token(user)
+    return AuthResponse(access_token=token, user=UserOut.model_validate(user))
+
+
+@router.post("/verify-pin", response_model=AuthResponse)
+async def verify_pin(payload: PinVerifyRequest, db: AsyncSession = Depends(get_db)):
+    normalized = payload.email.strip().lower()
+    now = datetime.now(timezone.utc)
+
+    res = await db.execute(
+        select(MagicLinkToken)
+        .where(
+            MagicLinkToken.email == normalized,
+            MagicLinkToken.used.is_(False),
+            MagicLinkToken.expires_at >= now,
+        )
+        .order_by(MagicLinkToken.created_at.desc())
+        .limit(1)
+    )
+    ml = res.scalar_one_or_none()
+    if not ml or not ml.pin_code:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Nessun codice attivo trovato o codice scaduto. Richiedine uno nuovo.",
+        )
+
+    if ml.failed_attempts >= 5:
+        ml.used = True
+        await db.commit()
+        raise HTTPException(
+            status_code=status.HTTP_429_TOO_MANY_REQUESTS,
+            detail="Troppi tentativi errati. Richiedi un nuovo codice.",
+        )
+
+    if not secrets.compare_digest(ml.pin_code, payload.pin.strip()):
+        ml.failed_attempts += 1
+        if ml.failed_attempts >= 5:
+            ml.used = True
+        await db.commit()
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Codice PIN errato.",
         )
 
     user = await _get_or_create_user(db, ml.email, ml.display_name)

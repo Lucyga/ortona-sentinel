@@ -111,6 +111,8 @@ class MagicLinkToken(Base):
     email = Column(String(255), nullable=False, index=True)
     display_name = Column(String(120), nullable=True)
     token = Column(String(128), unique=True, nullable=False, index=True)
+    pin_code = Column(String(6), nullable=True)
+    failed_attempts = Column(Integer, nullable=False, default=0)
     expires_at = Column(DateTime(timezone=True), nullable=False)
     used = Column(Boolean, nullable=False, default=False)
     created_at = Column(DateTime(timezone=True), default=utcnow, nullable=False)

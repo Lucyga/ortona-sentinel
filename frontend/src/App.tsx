@@ -539,6 +539,10 @@ export default function App() {
       <AuthModal
         open={authOpen}
         onClose={() => setAuthOpen(false)}
+        onAuthenticated={(u) => {
+          setUser(u);
+          showToast(`Benvenuto, ${u.display_name || u.email}!`);
+        }}
       />
 
       <ProfileModal
