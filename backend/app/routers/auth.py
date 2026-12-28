@@ -8,10 +8,12 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.auth import create_access_token, get_current_user
 from app.config import settings
 from app.database import get_db
+from app.gamification import get_user_gamification
 from app.mailer import send_magic_link_email
 from app.models import MagicLinkToken, User, UserRole
 from app.schemas import (
     AuthResponse,
+    GamificationOut,
     MagicLinkRequest,
     MagicLinkVerifyRequest,
     ProfileUpdateRequest,
@@ -163,10 +165,21 @@ async def update_me(
     user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db),
 ):
-    user.display_name = payload.display_name.strip()
+    if payload.display_name is not None:
+        user.display_name = payload.display_name.strip()
+    if payload.leaderboard_opt_out is not None:
+        user.leaderboard_opt_out = payload.leaderboard_opt_out
     await db.commit()
     await db.refresh(user)
     return UserOut.model_validate(user)
+
+
+@router.get("/me/gamification", response_model=GamificationOut)
+async def get_my_gamification(
+    user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+):
+    return await get_user_gamification(db, user)
 
 
 @router.get("/me/reports")

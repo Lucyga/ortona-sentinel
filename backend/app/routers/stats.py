@@ -3,8 +3,9 @@ from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.database import get_db
-from app.models import Report, ReportStatus, Road, RoadStatus, WorkUpdate
-from app.schemas import BeforeAfterItem, StatsOut
+from app.gamification import compute_level_info
+from app.models import Report, ReportStatus, Road, RoadStatus, User, UserRole, WorkUpdate
+from app.schemas import BeforeAfterItem, LeaderboardEntryOut, StatsOut
 
 router = APIRouter(prefix="/api/stats", tags=["Stats"])
 
@@ -60,3 +61,36 @@ async def get_stats(db: AsyncSession = Depends(get_db)):
         segnalazioni_attive=active_reports,
         before_after_gallery=gallery,
     )
+
+
+@router.get("/leaderboard", response_model=list[LeaderboardEntryOut])
+async def get_leaderboard(db: AsyncSession = Depends(get_db)):
+    """Classifica pubblica Top 20 cittadini attivi (esclusi Admin e opt-out)."""
+    stmt = (
+        select(User, func.count(Report.id).label("reports_count"))
+        .outerjoin(Report, Report.user_id == User.id)
+        .where(
+            User.is_active.is_(True),
+            User.role != UserRole.admin,
+            User.leaderboard_opt_out.is_(False),
+            User.civic_points > 0,
+        )
+        .group_by(User.id)
+        .order_by(User.civic_points.desc(), func.count(Report.id).desc(), User.id.asc())
+        .limit(20)
+    )
+    rows = (await db.execute(stmt)).all()
+    entries: list[LeaderboardEntryOut] = []
+    for idx, (u, reports_count) in enumerate(rows, start=1):
+        lvl = compute_level_info(u.civic_points)
+        entries.append(
+            LeaderboardEntryOut(
+                rank=idx,
+                display_name=u.display_name or u.email.split("@")[0],
+                civic_points=u.civic_points,
+                level=lvl["level"],
+                level_name=lvl["level_name"],
+                reports_count=reports_count,
+            )
+        )
+    return entries

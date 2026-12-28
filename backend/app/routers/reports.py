@@ -4,6 +4,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.auth import get_current_user, get_current_user_optional
 from app.database import get_db
+from app.gamification import recalculate_user_points
 from app.models import Report, ReportSeverity, ReportStatus, ReportUpvote, Road, User
 from app.privacy import process_and_save_photo
 from app.schemas import GeoJSONFeature, GeoJSONFeatureCollection, ReportOut
@@ -131,6 +132,7 @@ async def create_report(
     road_res = await db.execute(select(Road).where(Road.id == snap_row["id"]))
     road = road_res.scalar_one()
     await recalculate_road_gravity(db, road, force_reopen=True)
+    await recalculate_user_points(db, current_user.id)
 
     await db.commit()
     await db.refresh(report)
@@ -178,6 +180,11 @@ async def upvote_report(
     road_res = await db.execute(select(Road).where(Road.id == report.road_id))
     road = road_res.scalar_one()
     await recalculate_road_gravity(db, road)
+
+    await db.flush()
+    await recalculate_user_points(db, current_user.id)
+    if report.user_id and report.user_id != current_user.id:
+        await recalculate_user_points(db, report.user_id)
 
     await db.commit()
     return {

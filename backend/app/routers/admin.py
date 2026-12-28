@@ -4,7 +4,8 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.auth import get_current_admin, get_current_moderator
 from app.database import get_db
-from app.models import Report, ReportStatus, Road, RoadCompetence, RoadStatus, User, WorkUpdate
+from app.gamification import recalculate_user_points
+from app.models import Report, ReportStatus, ReportUpvote, Road, RoadCompetence, RoadStatus, User, WorkUpdate
 from app.privacy import process_and_save_photo
 from app.schemas import AdminUserOut, AdminUserUpdateRequest, WorkUpdateOut
 from app.services import recalculate_road_gravity
@@ -63,8 +64,14 @@ async def update_road_work_status(
                 )
             )
         ).scalars().all()
+        affected_users: set[int] = set()
         for r in reps:
             r.stato = ReportStatus.risolta
+            if r.user_id:
+                affected_users.add(r.user_id)
+        await db.flush()
+        for uid in affected_users:
+            await recalculate_user_points(db, uid)
     elif stato_nuovo == RoadStatus.in_lavorazione:
         reps = (
             await db.execute(
@@ -112,11 +119,18 @@ async def delete_spam_report(
         raise HTTPException(status_code=404, detail="Segnalazione non trovata.")
 
     road = (await db.execute(select(Road).where(Road.id == rep.road_id))).scalar_one_or_none()
+    upvote_user_ids = (
+        await db.execute(select(ReportUpvote.user_id).where(ReportUpvote.report_id == report_id))
+    ).scalars().all()
+    affected_users = {uid for uid in [rep.user_id, *upvote_user_ids] if uid is not None}
+
     await db.delete(rep)
     await db.flush()
 
     if road:
         await recalculate_road_gravity(db, road)
+    for uid in affected_users:
+        await recalculate_user_points(db, uid)
 
     await db.commit()
     return {"deleted": True, "report_id": report_id, "road_id": road.id if road else None}

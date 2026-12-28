@@ -97,6 +97,8 @@ class User(Base):
     role = Column(Enum(UserRole, name="user_role_enum"), nullable=False, default=UserRole.citizen)
     is_verified = Column(Boolean, nullable=False, default=False)
     is_active = Column(Boolean, nullable=False, default=True)
+    civic_points = Column(Integer, nullable=False, default=0)
+    leaderboard_opt_out = Column(Boolean, nullable=False, default=False)
     created_at = Column(DateTime(timezone=True), default=utcnow, nullable=False)
 
     reports = relationship("Report", back_populates="user")

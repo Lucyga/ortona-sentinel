@@ -1,5 +1,14 @@
-import { AlertTriangle, CheckCircle2, Construction, MapIcon, X } from 'lucide-react';
-import type { StatsData } from '../types';
+import { useEffect, useState } from 'react';
+import {
+  AlertTriangle,
+  CheckCircle2,
+  Construction,
+  MapIcon,
+  Trophy,
+  X,
+} from 'lucide-react';
+import { fetchLeaderboard } from '../api/client';
+import type { LeaderboardEntry, StatsData } from '../types';
 import { BeforeAfterSlider } from './BeforeAfterSlider';
 
 interface ProgressDashboardProps {
@@ -15,6 +24,19 @@ export function ProgressDashboard({
   onClose,
   onSelectRoad,
 }: ProgressDashboardProps) {
+  const [tab, setTab] = useState<'stats' | 'leaderboard'>('stats');
+  const [leaderboard, setLeaderboard] = useState<LeaderboardEntry[]>([]);
+  const [lbLoading, setLbLoading] = useState(false);
+
+  useEffect(() => {
+    if (tab !== 'leaderboard') return;
+    setLbLoading(true);
+    fetchLeaderboard()
+      .then(setLeaderboard)
+      .catch(() => setLeaderboard([]))
+      .finally(() => setLbLoading(false));
+  }, [tab]);
+
   return (
     <div className="fixed inset-0 z-40 flex flex-col bg-slate-950 text-slate-100">
       <header className="flex items-center justify-between border-b border-slate-800 px-4 py-3.5">
@@ -34,9 +56,85 @@ export function ProgressDashboard({
         </button>
       </header>
 
+      <div className="border-b border-slate-800 px-4 py-2.5">
+        <div className="mx-auto grid max-w-3xl grid-cols-2 gap-2 rounded-xl bg-slate-900 p-1">
+          <button
+            type="button"
+            onClick={() => setTab('stats')}
+            className={`rounded-lg py-2 text-xs font-semibold transition ${
+              tab === 'stats' ? 'bg-slate-800 text-white' : 'text-slate-400 hover:text-slate-200'
+            }`}
+          >
+            Statistiche &amp; Prima/Dopo
+          </button>
+          <button
+            type="button"
+            onClick={() => setTab('leaderboard')}
+            className={`inline-flex items-center justify-center gap-1.5 rounded-lg py-2 text-xs font-semibold transition ${
+              tab === 'leaderboard'
+                ? 'bg-slate-800 text-white'
+                : 'text-slate-400 hover:text-slate-200'
+            }`}
+          >
+            <Trophy className="h-3.5 w-3.5 text-amber-400" />
+            Classifica Cittadini
+          </button>
+        </div>
+      </div>
+
       <div className="flex-1 overflow-y-auto px-4 py-5">
         <div className="mx-auto max-w-3xl space-y-6">
-          {loading || !stats ? (
+          {tab === 'leaderboard' ? (
+            <section>
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <h2 className="text-sm font-semibold uppercase tracking-wider text-slate-400">
+                  Top 20 Sentinelle di Ortona
+                </h2>
+                <span className="text-xs text-slate-400">
+                  +10 pt segnalazione • +5 pt conferma ricevuta • +20 pt ripristino
+                </span>
+              </div>
+
+              {lbLoading ? (
+                <div className="py-16 text-center text-sm text-slate-400">
+                  Caricamento classifica...
+                </div>
+              ) : leaderboard.length === 0 ? (
+                <div className="mt-4 rounded-2xl border border-dashed border-slate-800 bg-slate-900/40 p-8 text-center text-sm text-slate-400">
+                  Nessun cittadino ancora in classifica. Invia una segnalazione per guadagnare i primi punti!
+                </div>
+              ) : (
+                <div className="mt-3 space-y-2.5">
+                  {leaderboard.map((entry) => (
+                    <div
+                      key={`${entry.rank}-${entry.display_name}`}
+                      className="flex items-center justify-between gap-3 rounded-2xl border border-slate-800 bg-slate-900 px-4 py-3"
+                    >
+                      <div className="flex min-w-0 items-center gap-3">
+                        <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-slate-800 text-sm font-bold text-amber-300">
+                          {entry.rank <= 3
+                            ? ['🥇', '🥈', '🥉'][entry.rank - 1]
+                            : `#${entry.rank}`}
+                        </span>
+                        <div className="min-w-0">
+                          <p className="truncate text-sm font-bold text-white">
+                            {entry.display_name}
+                          </p>
+                          <p className="text-xs text-slate-400">
+                            Liv. {entry.level} · {entry.level_name} • {entry.reports_count}{' '}
+                            segnalazioni
+                          </p>
+                        </div>
+                      </div>
+                      <span className="shrink-0 rounded-xl bg-emerald-500/15 px-3 py-1 text-sm font-bold text-emerald-300">
+                        {entry.civic_points} pt
+                      </span>
+                    </div>
+                  ))}
+                </div>
+              )}
+            </section>
+          ) : loading || !stats ? (
             <div className="py-16 text-center text-sm text-slate-400">
               Caricamento statistiche in tempo reale...
             </div>

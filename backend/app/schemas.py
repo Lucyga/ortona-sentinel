@@ -12,6 +12,8 @@ class UserOut(BaseModel):
     role: UserRole
     is_verified: bool
     is_active: bool = True
+    civic_points: int = 0
+    leaderboard_opt_out: bool = False
     created_at: datetime | None = None
 
     model_config = {"from_attributes": True}
@@ -27,7 +29,34 @@ class AdminUserUpdateRequest(BaseModel):
 
 
 class ProfileUpdateRequest(BaseModel):
-    display_name: str = Field(..., min_length=1, max_length=120)
+    display_name: str | None = Field(default=None, min_length=1, max_length=120)
+    leaderboard_opt_out: bool | None = None
+
+
+class BadgeOut(BaseModel):
+    id: str
+    title: str
+    description: str
+    unlocked: bool
+
+
+class GamificationOut(BaseModel):
+    civic_points: int
+    level: int
+    level_name: str
+    next_level_name: str | None = None
+    next_level_points: int | None = None
+    progress_pct: int
+    badges: list[BadgeOut]
+
+
+class LeaderboardEntryOut(BaseModel):
+    rank: int
+    display_name: str
+    civic_points: int
+    level: int
+    level_name: str
+    reports_count: int
 
 
 class MagicLinkRequest(BaseModel):

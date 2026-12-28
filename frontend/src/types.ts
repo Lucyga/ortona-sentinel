@@ -30,7 +30,35 @@ export interface User {
   role: UserRole;
   is_verified: boolean;
   is_active: boolean;
+  civic_points: number;
+  leaderboard_opt_out: boolean;
   created_at?: string | null;
+}
+
+export interface BadgeItem {
+  id: string;
+  title: string;
+  description: string;
+  unlocked: boolean;
+}
+
+export interface GamificationData {
+  civic_points: number;
+  level: number;
+  level_name: string;
+  next_level_name: string | null;
+  next_level_points: number | null;
+  progress_pct: number;
+  badges: BadgeItem[];
+}
+
+export interface LeaderboardEntry {
+  rank: number;
+  display_name: string;
+  civic_points: number;
+  level: number;
+  level_name: string;
+  reports_count: number;
 }
 
 export interface AdminUserItem extends User {

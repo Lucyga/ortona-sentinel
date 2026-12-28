@@ -1,5 +1,7 @@
 import type {
   AdminUserItem,
+  GamificationData,
+  LeaderboardEntry,
   MyReportItem,
   ReportGeoJsonCollection,
   ReportSeverity,
@@ -123,12 +125,23 @@ export async function fetchMe(): Promise<User> {
   return apiFetch<User>('/api/auth/me');
 }
 
-export async function updateMyProfile(displayName: string): Promise<User> {
+export async function updateMyProfile(payload: {
+  display_name?: string;
+  leaderboard_opt_out?: boolean;
+}): Promise<User> {
   return apiFetch<User>('/api/auth/me', {
     method: 'PATCH',
     headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ display_name: displayName }),
+    body: JSON.stringify(payload),
   });
+}
+
+export async function fetchMyGamification(): Promise<GamificationData> {
+  return apiFetch<GamificationData>('/api/auth/me/gamification');
+}
+
+export async function fetchLeaderboard(): Promise<LeaderboardEntry[]> {
+  return apiFetch<LeaderboardEntry[]>('/api/stats/leaderboard');
 }
 
 export async function fetchMyReports(): Promise<MyReportItem[]> {
