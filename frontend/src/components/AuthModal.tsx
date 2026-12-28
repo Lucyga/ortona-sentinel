@@ -105,6 +105,10 @@ export function AuthModal({ open, onClose }: AuthModalProps) {
             {devLink && (
               <a
                 href={devLink}
+                onClick={(e) => {
+                  e.preventDefault();
+                  window.location.assign(devLink);
+                }}
                 className="mt-2 inline-block break-all font-semibold underline text-emerald-200"
               >
                 Apri Magic Link (Locale)

@@ -344,6 +344,7 @@ export default function App() {
             <button
               type="button"
               onClick={user ? () => setProfileOpen(true) : () => setAuthOpen(true)}
+              aria-label={user ? 'Il mio profilo' : 'Accedi'}
               className="pointer-events-auto flex items-center gap-1.5 rounded-2xl border border-slate-800/90 bg-slate-900/95 px-3.5 py-2.5 text-xs font-semibold text-slate-100 shadow-xl backdrop-blur-md hover:bg-slate-800"
             >
               {user ? (

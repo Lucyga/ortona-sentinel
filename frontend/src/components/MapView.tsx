@@ -60,7 +60,7 @@ export function MapView({
       console.warn('MapLibre warning:', e.error?.message || e);
     });
 
-    map.addControl(new maplibregl.NavigationControl({ showCompass: false }), 'top-right');
+    map.addControl(new maplibregl.NavigationControl({ showCompass: false }), 'bottom-right');
 
     map.on('load', () => {
       map.addSource('ortona-roads', {
