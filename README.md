@@ -56,7 +56,24 @@ docker compose exec backend python /app/scripts/import_ortona_roads.py
 
 1. **Consultazione Pubblica:** La mappa è visibile senza login; cliccando su qualsiasi via si apre il *Bottom Sheet* con stato, segnalazioni e timeline Prima/Dopo.
 2. **Segnalazione Rapida (`+`):** Rileva il GPS, esegue lo *snap-to-road* PostGIS (`ST_DWithin` entro 25 m + `ST_ClosestPoint`), rimuove i metadati EXIF dalla foto e applica la sfocatura privacy.
-3. **Validazione Comunitaria:** Gli utenti autenticati (accesso rapido JWT o Magic Link) possono confermare le segnalazioni altrui facendo aumentare l'`indice_gravita` della strada.
-4. **Accesso Admin:** Registrandosi o effettuando il login con l'email configurata in `ADMIN_EMAIL` (`admin@comune.ortona.ch.it`), compare nel *Bottom Sheet* il pulsante per aggiornare lo stato dei lavori (`In lavorazione` / `Ripristinato`) e caricare la foto del lavoro completato.
+3. **Validazione Comunitaria:** Gli utenti autenticati via **Magic Link** (email SMTP o fallback locale) possono inviare nuove segnalazioni e confermare quelle altrui facendo aumentare l'`indice_gravita` della strada.
+4. **Ruoli (`citizen`, `moderator`, `admin`):**
+   - **Moderatore & Admin** possono aggiornare lo stato dei lavori (`In lavorazione` / `Ripristinato` con foto Prima/Dopo) ed eliminare eventuali segnalazioni spam.
+   - **Admin** (`ADMIN_EMAIL`, default `admin@comune.ortona.ch.it`) ha in più il pannello **Utenti** per promuovere/degradare ruoli e bloccare/riattivare account.
 5. **Dashboard Progressi:** Vista dedicata con chilometri monitorati, segnalazioni attive, tratti ripristinati e slider interattivo **Prima / Dopo**.
-# ortona-sentinel
+
+---
+
+## Manutenzione e Reset da Riga di Comando
+
+### Resettare tutte le segnalazioni (ripristinando le strade a `ottimo`)
+```bash
+docker compose exec db psql -U ortona -d ortona_strade -c "TRUNCATE TABLE report_upvotes, reports, work_updates RESTART IDENTITY CASCADE; UPDATE roads SET stato_attuale = 'ottimo', indice_gravita = 0.0;"
+docker compose exec backend sh -c "rm -f /data/uploads/*"
+```
+
+### Resettare tutti gli utenti (tranne l'Admin)
+```bash
+docker compose exec db psql -U ortona -d ortona_strade -c "DELETE FROM magic_link_tokens; DELETE FROM users WHERE role <> 'admin';"
+```
+*(Le eventuali segnalazioni rimaste sul DB impostano automaticamente `user_id = NULL` grazie a `ON DELETE SET NULL`.)*
