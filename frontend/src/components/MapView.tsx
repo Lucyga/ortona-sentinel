@@ -33,6 +33,7 @@ export function MapView({
   const mapRef = useRef<maplibregl.Map | null>(null);
   const userMarkerRef = useRef<maplibregl.Marker | null>(null);
   const pickMarkerRef = useRef<maplibregl.Marker | null>(null);
+  const selectedReportMarkersRef = useRef<maplibregl.Marker[]>([]);
 
   const onSelectRef = useRef(onSelectRoad);
   onSelectRef.current = onSelectRoad;
@@ -49,14 +50,20 @@ export function MapView({
   useEffect(() => {
     if (!containerRef.current || mapRef.current) return;
 
-    const map = new maplibregl.Map({
-      container: containerRef.current,
-      center: ORTONA_CENTER,
-      zoom: 13.5,
-      minZoom: 11,
-      maxZoom: 19,
-      style: 'https://tiles.openfreemap.org/styles/positron',
-    });
+    let map: maplibregl.Map;
+    try {
+      map = new maplibregl.Map({
+        container: containerRef.current,
+        center: ORTONA_CENTER,
+        zoom: 13.5,
+        minZoom: 11,
+        maxZoom: 19,
+        style: 'https://tiles.openfreemap.org/styles/positron',
+      });
+    } catch (err) {
+      console.error('Errore inizializzazione WebGL/MapLibre:', err);
+      return;
+    }
 
     map.on('error', (e) => {
       console.warn('MapLibre warning:', e.error?.message || e);
@@ -357,6 +364,35 @@ export function MapView({
   useEffect(() => {
     const map = mapRef.current;
     if (!map) return;
+
+    // Clear previous HTML markers for selected road reports
+    for (const m of selectedReportMarkersRef.current) {
+      m.remove();
+    }
+    selectedReportMarkersRef.current = [];
+
+    const colorBySeverity: Record<string, string> = {
+      buca_singola: '#f59e0b',
+      asfalto_dissestato: '#f97316',
+      cedimento_grave: '#ef4444',
+    };
+
+    for (let idx = 0; idx < selectedRoadReports.length; idx++) {
+      const rep = selectedRoadReports[idx];
+      const el = document.createElement('div');
+      el.className =
+        'flex h-7 w-7 items-center justify-center rounded-full border-2 border-white text-xs font-extrabold text-white shadow-[0_2px_10px_rgba(0,0,0,0.55)]';
+      el.style.backgroundColor = colorBySeverity[rep.gravita] ?? '#ef4444';
+      el.style.zIndex = '10';
+      el.textContent = String(idx + 1);
+      el.title = `#${idx + 1} (${rep.gravita.replace('_', ' ')})`;
+
+      const marker = new maplibregl.Marker({ element: el })
+        .setLngLat([rep.lon, rep.lat])
+        .addTo(map);
+      selectedReportMarkersRef.current.push(marker);
+    }
+
     const fc: GeoJSON.FeatureCollection = {
       type: 'FeatureCollection',
       features: selectedRoadReports.map((rep, idx) => ({
