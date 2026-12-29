@@ -1,11 +1,12 @@
 import { useEffect, useRef } from 'react';
 import maplibregl from 'maplibre-gl';
-import type { ReportGeoJsonCollection, RoadFeatureCollection } from '../types';
+import type { ReportGeoJsonCollection, ReportItem, RoadFeatureCollection } from '../types';
 
 interface MapViewProps {
   roads: RoadFeatureCollection | null;
   reportsGeoJson: ReportGeoJsonCollection | null;
   selectedRoadId: number | null;
+  selectedRoadReports?: ReportItem[];
   onSelectRoad: (roadId: number) => void;
   userLocation: { lat: number; lon: number } | null;
   flyToTarget: { lat: number; lon: number; zoom?: number; ts: number } | null;
@@ -20,6 +21,7 @@ export function MapView({
   roads,
   reportsGeoJson,
   selectedRoadId,
+  selectedRoadReports = [],
   onSelectRoad,
   userLocation,
   flyToTarget,
@@ -197,6 +199,59 @@ export function MapView({
         },
       });
 
+      // Exact unclustered points for the currently selected road
+      map.addSource('selected-road-reports', {
+        type: 'geojson',
+        data: { type: 'FeatureCollection', features: [] },
+      });
+
+      map.addLayer({
+        id: 'selected-reports-halo',
+        type: 'circle',
+        source: 'selected-road-reports',
+        paint: {
+          'circle-color': '#ffffff',
+          'circle-radius': 14,
+          'circle-opacity': 0.9,
+        },
+      });
+
+      map.addLayer({
+        id: 'selected-reports-point',
+        type: 'circle',
+        source: 'selected-road-reports',
+        paint: {
+          'circle-color': [
+            'match',
+            ['get', 'gravita'],
+            'buca_singola',
+            '#f59e0b',
+            'asfalto_dissestato',
+            '#f97316',
+            'cedimento_grave',
+            '#ef4444',
+            '#ef4444',
+          ],
+          'circle-radius': 10,
+          'circle-stroke-width': 2.5,
+          'circle-stroke-color': '#0f172a',
+        },
+      });
+
+      map.addLayer({
+        id: 'selected-reports-label',
+        type: 'symbol',
+        source: 'selected-road-reports',
+        layout: {
+          'text-field': ['get', 'idx_label'],
+          'text-size': 11,
+          'text-allow-overlap': true,
+        },
+        paint: {
+          'text-color': '#ffffff',
+        },
+      });
+
       for (const layerId of ['roads-line', 'reports-clusters', 'reports-unclustered']) {
         map.on('mouseenter', layerId, () => {
           if (!pickModeRef.current) map.getCanvas().style.cursor = 'pointer';
@@ -283,7 +338,48 @@ export function MapView({
     const map = mapRef.current;
     if (!map || !map.getLayer('roads-selected')) return;
     map.setFilter('roads-selected', ['==', ['get', 'id'], selectedRoadId ?? -1]);
-  }, [selectedRoadId]);
+
+    if (selectedRoadId && roads) {
+      const feature = roads.features.find((f) => f.properties.id === selectedRoadId);
+      const coords = feature?.geometry.coordinates;
+      if (coords && coords.length > 0) {
+        const bounds = new maplibregl.LngLatBounds(coords[0], coords[0]);
+        for (const pt of coords) bounds.extend(pt);
+        map.fitBounds(bounds, {
+          padding: { top: 130, left: 48, right: 48, bottom: 340 },
+          maxZoom: 17.5,
+          duration: 750,
+        });
+      }
+    }
+  }, [selectedRoadId, roads]);
+
+  useEffect(() => {
+    const map = mapRef.current;
+    if (!map) return;
+    const fc: GeoJSON.FeatureCollection = {
+      type: 'FeatureCollection',
+      features: selectedRoadReports.map((rep, idx) => ({
+        type: 'Feature',
+        id: rep.id,
+        geometry: {
+          type: 'Point',
+          coordinates: [rep.lon, rep.lat],
+        },
+        properties: {
+          id: rep.id,
+          gravita: rep.gravita,
+          idx_label: String(idx + 1),
+        },
+      })),
+    };
+    const updateSelectedSource = () => {
+      const src = map.getSource('selected-road-reports') as maplibregl.GeoJSONSource | undefined;
+      if (src) src.setData(fc);
+    };
+    if (map.isStyleLoaded()) updateSelectedSource();
+    else map.once('load', updateSelectedSource);
+  }, [selectedRoadReports]);
 
   useEffect(() => {
     const map = mapRef.current;

@@ -266,6 +266,7 @@ export default function App() {
         roads={roads}
         reportsGeoJson={reportsGeoJson}
         selectedRoadId={selectedRoadId}
+        selectedRoadReports={roadDetail?.reports}
         onSelectRoad={loadRoadDetail}
         userLocation={userLocation}
         flyToTarget={flyToTarget}
@@ -515,6 +516,9 @@ export default function App() {
         }}
         onUpvote={(reportId) => handleUpvote(reportId)}
         onDeleteReport={handleDeleteReport}
+        onFocusReport={(lat, lon) =>
+          setFlyToTarget({ lat, lon, zoom: 18.5, ts: Date.now() })
+        }
         onOpenAdminModal={() => setAdminOpen(true)}
       />
 

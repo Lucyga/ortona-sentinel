@@ -15,6 +15,7 @@ interface RoadBottomSheetProps {
   onClose: () => void;
   onUpvote: (reportId: number) => void;
   onDeleteReport: (reportId: number) => void;
+  onFocusReport: (lat: number, lon: number) => void;
   onOpenAdminModal: () => void;
 }
 
@@ -25,6 +26,7 @@ export function RoadBottomSheet({
   onClose,
   onUpvote,
   onDeleteReport,
+  onFocusReport,
   onOpenAdminModal,
 }: RoadBottomSheetProps) {
   if (!road && !loading) return null;
@@ -142,7 +144,7 @@ export function RoadBottomSheet({
                   </p>
                 ) : (
                   <div className="mt-2.5 space-y-3">
-                    {road.reports.map((rep) => (
+                    {road.reports.map((rep, idx) => (
                       <article
                         key={rep.id}
                         className="flex gap-3 rounded-2xl border border-slate-800 bg-slate-950/60 p-3"
@@ -157,7 +159,7 @@ export function RoadBottomSheet({
                           <div>
                             <div className="flex items-center justify-between gap-2">
                               <span className="text-xs font-semibold text-amber-300">
-                                {SEVERITY_LABELS[rep.gravita]}
+                                #{idx + 1} · {SEVERITY_LABELS[rep.gravita]}
                               </span>
                               <span className="text-[11px] text-slate-500">
                                 {new Date(rep.created_at).toLocaleDateString('it-IT')}
@@ -166,10 +168,14 @@ export function RoadBottomSheet({
                             {rep.nota && (
                               <p className="mt-1 line-clamp-2 text-sm text-slate-200">{rep.nota}</p>
                             )}
-                            <p className="mt-1 inline-flex items-center gap-1 text-[11px] text-slate-500">
+                            <button
+                              type="button"
+                              onClick={() => onFocusReport(rep.lat, rep.lon)}
+                              className="mt-1 inline-flex items-center gap-1 rounded-md bg-slate-800/80 px-1.5 py-0.5 text-[11px] text-sky-300 hover:bg-slate-700"
+                            >
                               <MapPin className="h-3 w-3" />
-                              Aggancio GPS: {rep.snap_distance_m} m
-                            </p>
+                              Centra punto (snap {rep.snap_distance_m} m)
+                            </button>
                           </div>
 
                           <div className="mt-2 flex items-center justify-between gap-2">
